@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>StreamClipper</title>
+<style>
+  :root { --bg:#0e0e12; --card:#18181f; --line:#2a2a35; --text:#ececf1; --muted:#8a8a99; --accent:#9b5cff; --danger:#ff5c7a; }
+  * { box-sizing:border-box }
+  body { margin:0; font:15px/1.5 system-ui, sans-serif; background:var(--bg); color:var(--text) }
+  header { padding:18px 28px; border-bottom:1px solid var(--line); display:flex; align-items:center; gap:12px }
+  header h1 { font-size:20px; margin:0 } header span { color:var(--muted) }
+  main { display:grid; grid-template-columns:340px 1fr; gap:24px; padding:24px 28px; max-width:1400px; margin:auto }
+  @media (max-width:900px){ main { grid-template-columns:1fr } }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:18px; margin-bottom:20px }
+  h2 { font-size:15px; margin:0 0 12px; text-transform:uppercase; letter-spacing:.06em; color:var(--muted) }
+  input, select, button { font:inherit; color:var(--text); background:#101016; border:1px solid var(--line); border-radius:8px; padding:8px 10px }
+  input[type=text], input[type=url] { width:100% }
+  button { background:var(--accent); border:0; cursor:pointer; font-weight:600 }
+  button.ghost { background:transparent; border:1px solid var(--line); color:var(--muted) }
+  button.x { background:transparent; color:var(--danger); padding:2px 8px }
+  .row { display:flex; gap:8px; margin-top:8px }
+  ul { list-style:none; padding:0; margin:12px 0 0 }
+  li.s { display:flex; justify-content:space-between; align-items:center; padding:6px 0; border-top:1px solid var(--line) }
+  .tag { font-size:12px; padding:2px 8px; border-radius:99px; margin-right:6px }
+  .twitch { background:#6441a533; color:#b48cff } .tiktok { background:#25f4ee22; color:#6ff } .kick { background:#53fc1822; color:#7f7 }
+  .settings label { display:flex; justify-content:space-between; align-items:center; margin:6px 0; color:var(--muted) }
+  .settings input[type=number] { width:80px }
+  #log { background:#0a0a0d; border-radius:8px; padding:10px; height:180px; overflow:auto; font:12px/1.5 ui-monospace, monospace; color:#b9b9c6; white-space:pre-wrap }
+  .grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(280px,1fr)); gap:16px }
+  .clip video { width:100%; border-radius:8px; background:#000; aspect-ratio:16/9 }
+  .clip .meta { font-size:13px; color:var(--muted); margin:6px 0 }
+  .clip .t { font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
+  .clip a { color:var(--accent); font-size:13px; margin-right:10px }
+  button.live { background:#ff2d55 } button.stop { background:#3a3a46 }
+  .lv { font-size:11px; color:var(--muted); margin-left:6px } .lv.on { color:#ff2d55; font-weight:700 }
+  .err { background:#ff5c7a22; color:var(--danger); padding:10px; border-radius:8px; margin-bottom:12px }
+  .empty { color:var(--muted); padding:40px; text-align:center; border:1px dashed var(--line); border-radius:12px }
+</style>
+</head>
+<body>
+<header><h1>✂️ StreamClipper</h1><span>auto-clips the funniest & hypest moments</span></header>
+<main>
+<aside>
+  {% if error %}<div class="err">{{ error }}</div>{% endif %}
+  <div class="card">
+    <h2>Streamers</h2>
+    <form method="post" action="/streamers">
+      <input type="text" name="streamer" placeholder="name, @name or channel URL" required>
+      <div class="row">
+        <select name="platform">{% for p in platforms %}<option>{{ p }}</option>{% endfor %}</select>
+        <button style="flex:1">Add streamer</button>
+      </div>
+    </form>
+    <ul>
+    {% for s in db.streamers %}
+      <li class="s"><span><span class="tag {{ s.platform }}">{{ s.platform }}</span>{{ s.name }}
+        <span class="lv" data-who="{{ s.platform }}/{{ s.name }}"></span></span>
+        <form method="post" action="/streamers/delete">
+          <input type="hidden" name="platform" value="{{ s.platform }}"><input type="hidden" name="name" value="{{ s.name }}">
+          <button class="x" title="remove">✕</button></form></li>
+    {% else %}<li class="s" style="color:var(--muted)">No streamers yet</li>{% endfor %}
+    </ul>
+    <form method="post" action="/scan" class="row"><button style="flex:1">🔎 Scan videos for new clips</button></form>
+    <form method="post" action="/live" class="row"><button style="flex:1" class="{{ 'stop' if live_running else 'live' }}">
+      {{ '⏹ Stop watching live streams' if live_running else '🔴 Watch & clip LIVE streams' }}</button></form>
+  </div>
+
+  <div class="card">
+    <h2>Clip a single video</h2>
+    <form method="post" action="/clip">
+      <input type="url" name="url" placeholder="Twitch VOD / TikTok / Kick URL" required>
+      <div class="row"><button style="flex:1">✂️ Clip it</button></div>
+    </form>
+  </div>
+
+  <div class="card settings">
+    <h2>Settings</h2>
+    <form method="post" action="/settings">
+      <label>Clips per video <input type="number" name="clips_per_video" min="1" value="{{ db.settings.clips_per_video }}"></label>
+      <label>Seconds before peak <input type="number" name="clip_before" min="1" value="{{ db.settings.clip_before }}"></label>
+      <label>Seconds after peak <input type="number" name="clip_after" min="1" value="{{ db.settings.clip_after }}"></label>
+      <label>Videos per streamer <input type="number" name="videos_per_scan" min="1" value="{{ db.settings.videos_per_scan }}"></label>
+      <label>Sensitivity (lower = more) <input type="number" step="0.1" name="sensitivity" value="{{ db.settings.sensitivity }}"></label>
+      <label>Max live clips per hour <input type="number" name="live_clips_per_hour" min="1" value="{{ db.settings.live_clips_per_hour }}"></label>
+      <label>Check if live every (min) <input type="number" step="0.5" name="live_check_minutes" min="0.5" value="{{ db.settings.live_check_minutes }}"></label>
+      <label>Also make vertical (TikTok) <input type="checkbox" name="vertical" {% if db.settings.vertical %}checked{% endif %}></label>
+      <div class="row"><button class="ghost" style="flex:1">Save settings</button></div>
+    </form>
+  </div>
+
+  <div class="card"><h2>Activity <span id="busy"></span></h2><div id="log"></div></div>
+</aside>
+
+<section>
+  <h2>Clips ({{ clips|length }})</h2>
+  {% if clips %}
+  <div class="grid">
+  {% for c in clips %}
+    <div class="clip card" style="margin:0">
+      <video src="/clips/{{ c.files[0] }}" controls preload="metadata"></video>
+      <div class="t" title="{{ c.title }}">{{ c.title }}</div>
+      <div class="meta">{% if c.live %}<b style="color:#ff2d55">LIVE</b> · {% endif %}{{ c.streamer }} · {{ c.start }}s–{{ c.end }}s · {{ c.reason }} · score {{ c.score }}</div>
+      {% for f in c.files %}<a href="/clips/{{ f }}" download>⬇ {{ 'vertical' if 'vertical' in f else 'download' }}</a>{% endfor %}
+      <a href="{{ c.source }}" target="_blank">source</a>
+      <form method="post" action="/clips/delete" style="display:inline"><input type="hidden" name="file" value="{{ c.files[0] }}"><button class="x">delete</button></form>
+    </div>
+  {% endfor %}
+  </div>
+  {% else %}<div class="empty">No clips yet — add a streamer and hit Scan, or paste a video URL.</div>{% endif %}
+</section>
+</main>
+<script>
+let wasRunning = false, lastClips = -1;
+async function poll() {
+  try {
+    const r = await (await fetch('/status')).json();
+    const el = document.getElementById('log');
+    el.textContent = r.log.join('\n'); el.scrollTop = el.scrollHeight;
+    document.getElementById('busy').textContent = r.running ? '· working…' : '';
+    document.querySelectorAll('.lv').forEach(el => {
+      const st = (r.live || {})[el.dataset.who] || '';
+      el.textContent = st === 'recording' ? '● LIVE · clipping' : st;
+      el.className = 'lv' + (st === 'recording' ? ' on' : '');
+    });
+    const clipCount = r.clips;
+    if ((wasRunning && !r.running) || (lastClips >= 0 && clipCount > lastClips)) location.reload();
+    wasRunning = r.running; lastClips = clipCount;
+  } catch (e) {}
+  setTimeout(poll, 2000);
+}
+poll();
+</script>
+</body>
+</html>

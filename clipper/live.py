@@ -1,0 +1,351 @@
+"""Live stream clipping (TikTok LIVE, Twitch and Kick).
+
+For every saved streamer a watcher thread:
+  1. checks every few minutes whether they are live,
+  2. records the stream with ffmpeg into short segments,
+  3. listens to live chat (Twitch IRC; TikTok via the optional TikTokLive package),
+  4. scores each new segment as it finishes against a rolling few-minute buffer
+     and cuts any highlight right away, so clips show up while the stream is still going.
+Old segments are deleted as it goes, so disk use stays small however long the stream runs.
+"""
+import asyncio
+import re
+import shutil
+import socket
+import subprocess
+import threading
+import time
+from collections import defaultdict, deque
+from datetime import datetime
+
+import numpy as np
+import yt_dlp
+
+from . import detect, store
+from .cut import cut_segments
+from .store import DATA_DIR
+
+LIVE_DIR = DATA_DIR / "live"
+SEGMENT_SECONDS = 30
+BUFFER_SECONDS = 240  # audio/video kept around the newest segment for context
+
+
+def live_url(platform, name):
+    return {
+        "twitch": f"https://www.twitch.tv/{name}",
+        "tiktok": f"https://www.tiktok.com/@{name}/live",
+        "kick": f"https://kick.com/{name}",
+    }[platform]
+
+
+class _Quiet:
+    def debug(self, msg): pass
+    def info(self, msg): pass
+    def warning(self, msg): pass
+    def error(self, msg): pass
+
+
+def get_stream(platform, name):
+    """Return {'url','headers','title'} if the streamer is live right now, else None."""
+    opts = {"quiet": True, "no_warnings": True, "format": "best", "noplaylist": True,
+            "logger": _Quiet()}  # offline streamers raise errors; don't spam the console
+    try:
+        with yt_dlp.YoutubeDL(opts) as ydl:
+            info = ydl.extract_info(live_url(platform, name), download=False)
+    except yt_dlp.utils.DownloadError:
+        return None  # offline (or temporarily unreachable) - try again later
+    if info.get("live_status") not in (None, "is_live") or not info.get("url"):
+        return None
+    return {"url": info["url"], "headers": info.get("http_headers") or {},
+            "title": info.get("description") or info.get("title") or "live"}
+
+
+# ----------------------------------------------------------------------------- chat
+
+class ChatCollector:
+    """Chat reaction weight per wall-clock second."""
+
+    def __init__(self):
+        self._w = defaultdict(float)
+        self._lock = threading.Lock()
+        self.connected = False
+
+    def add(self, msg="", weight=None):
+        with self._lock:
+            self._w[int(time.time())] += detect.chat_weight(msg) if weight is None else weight
+
+    def series(self, wall_start, n):
+        base = int(wall_start)
+        with self._lock:
+            return np.array([self._w.get(base + i, 0.0) for i in range(n)])
+
+    def prune(self, wall_before):
+        with self._lock:
+            for k in [k for k in self._w if k < wall_before]:
+                del self._w[k]
+
+
+def _twitch_chat(channel, col, stop, log):
+    """Anonymous read-only Twitch IRC connection (no account needed)."""
+    channel = channel.lower()
+    while not stop.is_set():
+        try:
+            with socket.create_connection(("irc.chat.twitch.tv", 6667), timeout=10) as s:
+                s.sendall(f"PASS SCHMOOPIIE\r\nNICK justinfan{int(time.time()) % 100000}\r\n"
+                          f"JOIN #{channel}\r\n".encode())
+                col.connected = True
+                buf = b""
+                while not stop.is_set():
+                    try:
+                        data = s.recv(4096)
+                    except socket.timeout:
+                        continue
+                    if not data:
+                        break
+                    buf += data
+                    *lines, buf = buf.split(b"\r\n")
+                    for line in lines:
+                        text = line.decode("utf-8", "ignore")
+                        if text.startswith("PING"):
+                            s.sendall(b"PONG :tmi.twitch.tv\r\n")
+                        elif " PRIVMSG " in text:
+                            col.add(text.split(" :", 1)[-1])
+        except OSError as e:
+            log(f"  [{channel}] chat reconnecting ({e})")
+        col.connected = False
+        stop.wait(5)
+
+
+def _tiktok_chat(name, col, stop, log):
+    """TikTok LIVE comments, gifts and likes via the optional TikTokLive package."""
+    try:
+        from TikTokLive import TikTokLiveClient
+        from TikTokLive.events import CommentEvent, GiftEvent, LikeEvent
+    except ImportError:
+        log(f"  [{name}] TikTok chat off (pip install TikTokLive to use comments too) - audio only")
+        return
+
+    async def on_comment(e):
+        col.add(getattr(e, "comment", "") or "")
+
+    async def on_gift(e):
+        col.add(weight=3.0)
+
+    async def on_like(e):
+        col.add(weight=min(float(getattr(e, "count", 1) or 1), 15) * 0.1)
+
+    async def main():
+        client = TikTokLiveClient(unique_id=f"@{name}")
+        client.add_listener(CommentEvent, on_comment)
+        client.add_listener(GiftEvent, on_gift)
+        client.add_listener(LikeEvent, on_like)
+        task = asyncio.create_task(client.connect())
+        col.connected = True
+        while not stop.is_set() and not task.done():
+            await asyncio.sleep(1)
+        if not task.done():
+            await client.disconnect()
+        try:
+            await task
+        except Exception as e:  # noqa: BLE001 - library raises many kinds
+            if not stop.is_set():
+                log(f"  [{name}] TikTok chat stopped: {e}")
+        col.connected = False
+
+    try:
+        asyncio.run(main())
+    except Exception as e:  # noqa: BLE001
+        log(f"  [{name}] TikTok chat unavailable ({e}) - audio only")
+
+
+def start_chat(platform, name, stop, log):
+    col = ChatCollector()
+    target = {"twitch": _twitch_chat, "tiktok": _tiktok_chat}.get(platform)
+    if target:
+        threading.Thread(target=target, args=(name, col, stop, log), daemon=True).start()
+    return col
+
+
+# ----------------------------------------------------------------------------- recorder
+
+class LiveWatcher(threading.Thread):
+    def __init__(self, platform, name, log=print):
+        super().__init__(daemon=True)
+        self.platform, self.name, self.log = platform, name, log
+        self.who = f"{platform}/{name}"
+        self.slug = re.sub(r"\W+", "_", self.who)
+        self.stop_event = threading.Event()
+        self.status = "starting"
+        self.clips_made = 0
+
+    def stop(self):
+        self.stop_event.set()
+
+    def run(self):
+        while not self.stop_event.is_set():
+            self.status = "checking"
+            stream = get_stream(self.platform, self.name)
+            if not stream:
+                self.status = "offline"
+                minutes = float(store.load()["settings"]["live_check_minutes"])
+                self.stop_event.wait(max(0.5, minutes) * 60)
+                continue
+            self.log(f"🔴 {self.who} is LIVE - recording")
+            try:
+                self._record(stream)
+            except Exception as e:  # noqa: BLE001 - keep the watcher alive
+                self.log(f"  [{self.who}] recording error: {e}")
+                self.stop_event.wait(30)
+            if not self.stop_event.is_set():
+                self.log(f"⚫ {self.who} stream ended or dropped - watching for next live")
+        self.status = "stopped"
+
+    # -- one live session ---------------------------------------------------
+    def _record(self, stream):
+        session = LIVE_DIR / self.slug / datetime.now().strftime("%Y%m%d_%H%M%S")
+        session.mkdir(parents=True, exist_ok=True)
+        cmd = ["ffmpeg", "-v", "error", "-reconnect", "1", "-reconnect_streamed", "1",
+               "-reconnect_delay_max", "5"]
+        if stream["headers"]:
+            cmd += ["-headers", "".join(f"{k}: {v}\r\n" for k, v in stream["headers"].items())]
+        cmd += ["-i", stream["url"], "-map", "0:v?", "-map", "0:a?", "-c", "copy",
+                "-f", "segment", "-segment_format", "matroska", "-segment_time", str(SEGMENT_SECONDS), "-reset_timestamps", "1",
+                str(session / "seg_%05d.mkv")]
+        proc = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stderr=subprocess.PIPE)
+        self.t0 = time.time()
+        chat_stop = threading.Event()
+        self.chat = start_chat(self.platform, self.name, chat_stop, self.log)
+        self.buf = deque()           # (path, start_second, loudness array)
+        self.total = 0               # seconds of stream processed so far
+        self.scanned_upto = 0        # stream second up to which peaks were considered
+        self.peaks = []              # absolute peak seconds already clipped
+        self.recent = deque()        # wall times of clips, for the per-hour cap
+        self.title = stream["title"]
+        self.status = "recording"
+        seg = lambda i: session / f"seg_{i:05d}.mkv"  # noqa: E731
+        k = 0
+        try:
+            while True:
+                if seg(k + 1).exists() or (proc.poll() is not None and seg(k).exists()):
+                    self._add_segment(seg(k))
+                    k += 1
+                    continue
+                if proc.poll() is not None:
+                    break
+                if self.stop_event.is_set():
+                    proc.terminate()
+                    try:
+                        proc.wait(10)
+                    except subprocess.TimeoutExpired:
+                        proc.kill()
+                    continue
+                time.sleep(2)
+            self._evaluate(final=True)
+        finally:
+            if proc.poll() is None:
+                proc.kill()
+            chat_stop.set()
+            shutil.rmtree(session, ignore_errors=True)
+
+    def _add_segment(self, path):
+        loud = detect.audio_loudness(path) if path.stat().st_size > 0 else np.zeros(0)
+        if len(loud) == 0:
+            path.unlink(missing_ok=True)
+            return
+        self.buf.append((path, self.total, loud))
+        self.total += len(loud)
+        while len(self.buf) > 1 and self.total - self.buf[0][1] - len(self.buf[0][2]) >= BUFFER_SECONDS:
+            old, *_ = self.buf.popleft()
+            old.unlink(missing_ok=True)
+        self.chat.prune(self.t0 + self.buf[0][1] - 60)
+        self._evaluate()
+
+    def _evaluate(self, final=False):
+        if not self.buf:
+            return
+        s = store.load()["settings"]
+        before, after = int(s["clip_before"]), int(s["clip_after"])
+        now = time.time()
+        while self.recent and now - self.recent[0] > 3600:
+            self.recent.popleft()
+        allowed = int(s["live_clips_per_hour"]) - len(self.recent)
+
+        buf_start = self.buf[0][1]
+        loud = np.concatenate([b[2] for b in self.buf])
+        chat = self.chat.series(self.t0 + buf_start, len(loud))
+        score, audio_z, chat_z = detect.score_series(loud, chat)
+        # only look at seconds not checked before, and leave room for the post-peak part
+        lo = self.scanned_upto - buf_start
+        hi = len(loud) if final else len(loud) - after
+        if hi <= lo:
+            return
+        self.scanned_upto = buf_start + hi
+        if allowed <= 0:
+            return
+        taken = [p - buf_start for p in self.peaks]
+        moments = detect.pick_moments(score, audio_z, chat_z, allowed, before, after,
+                                      float(s["sensitivity"]), lo=lo, hi=hi, taken=taken)
+        files = [b[0] for b in self.buf]
+        stamp = datetime.fromtimestamp(self.t0).strftime("%Y-%m-%d %H:%M")
+        made = []
+        for m in moments:
+            abs_peak = buf_start + m["peak"]
+            hhmmss = time.strftime("%H:%M:%S", time.gmtime(abs_peak))
+            name = f"LIVE_{self.slug}_{datetime.now():%Y%m%d_%H%M%S}"
+            out = [cut_segments(files, m["start"], m["end"], name)]
+            if s["vertical"]:
+                out.append(cut_segments(files, m["start"], m["end"], name, vertical=True))
+            self.peaks.append(abs_peak)
+            self.recent.append(now)
+            self.clips_made += 1
+            made.append({**m, "start": buf_start + m["start"], "end": buf_start + m["end"],
+                         "peak": abs_peak, "streamer": self.who, "live": True,
+                         "title": f"🔴 LIVE {stamp} · {self.title}"[:150],
+                         "source": live_url(self.platform, self.name),
+                         "files": [f.name for f in out], "created": int(now)})
+            self.log(f"  ✂ [{self.who}] live clip at {hhmmss} into stream ({m['reason']}, score {m['score']})")
+        if made:
+            store.add_clips(made)
+
+
+# ----------------------------------------------------------------------------- manager
+
+class LiveManager:
+    """Runs one watcher per saved streamer; call sync() after adding/removing streamers."""
+
+    def __init__(self):
+        self.watchers = {}
+        self.running = False
+        self.log = print
+
+    def start(self, log=print):
+        self.log, self.running = log, True
+        self.sync()
+
+    def sync(self):
+        if not self.running:
+            return
+        wanted = {(s["platform"], s["name"]) for s in store.load()["streamers"]}
+        for key in list(self.watchers):
+            if key not in wanted:
+                self.watchers.pop(key).stop()
+        for key in wanted - set(self.watchers):
+            w = LiveWatcher(*key, log=self.log)
+            self.watchers[key] = w
+            w.start()
+
+    def stop(self, wait=False):
+        self.running = False
+        ws = list(self.watchers.values())
+        self.watchers.clear()
+        for w in ws:
+            w.stop()
+        if wait:
+            for w in ws:
+                w.join(timeout=120)
+
+    def status(self):
+        return {f"{p}/{n}": w.status for (p, n), w in self.watchers.items()}
+
+
+manager = LiveManager()
