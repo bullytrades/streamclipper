@@ -18,9 +18,25 @@ You can also export **vertical 9:16** versions ready for TikTok, Shorts and Reel
    pip install -r requirements.txt
    ```
 
+## Easiest: install it as an app (Windows)
+After installing Python and ffmpeg, double-click **`Install StreamClipper.bat`**.
+It installs everything and puts a **StreamClipper** icon on your desktop.
+
+Double-click that icon to open StreamClipper in its own window, with no console.
+- Closing the window keeps it running in the background, so live clipping keeps going.
+  Double-click the icon again to bring the window back.
+- Click **⏻ Quit** in the top corner to stop it completely.
+- Anything it logs goes to `data/app.log`.
+
+## On your iPhone (like an app)
+With StreamClipper running on your PC and your phone on the same Wi-Fi:
+1. Open Safari and go to `http://<your PC's IP>:5000` (shown in the console as "Running on…", or run `ipconfig`).
+2. Tap **Share → Add to Home Screen → Add**.
+3. Open it from the home-screen icon. It runs full-screen like a normal app.
+
 ## Use the dashboard
 ```
-python -m clipper web
+python -m clipper web     # or: python -m clipper app   (opens in its own window)
 ```
 Open http://localhost:5000, then:
 - **Add streamers**: type a name and pick a platform, or paste a channel URL.

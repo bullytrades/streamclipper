@@ -1,4 +1,5 @@
 """Web dashboard: add streamers, start scans/clips, watch & download clips."""
+import os
 import threading
 from collections import deque
 
@@ -114,6 +115,23 @@ def status():
     return jsonify(running=JOB["running"], log=list(LOG)[-40:],
                    live_running=live.running, live=live.status(),
                    clips=len(store.load()["clips"]))
+
+
+@app.post("/quit")
+def quit_app():
+    """Stop StreamClipper completely (live watchers finish their current clip first)."""
+    def bye():
+        live.stop(wait=True)
+        os._exit(0)
+    threading.Timer(0.5, bye).start()
+    return "<body style='background:#0e0e12;color:#ececf1;font:16px system-ui;padding:40px'>" \
+           "StreamClipper stopped. You can close this window.</body>"
+
+
+@app.get("/manifest.webmanifest")
+def manifest():
+    return send_from_directory(app.static_folder, "manifest.webmanifest",
+                               mimetype="application/manifest+json")
 
 
 @app.get("/clips/<path:name>")

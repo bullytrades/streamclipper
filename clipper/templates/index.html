@@ -1,13 +1,26 @@
 <!doctype html>
 <html lang="en">
 <head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0e0e12">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="StreamClipper">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" type="image/png" href="/static/favicon.png">
+<link rel="apple-touch-icon" href="/static/apple-touch-icon.png">
 <title>StreamClipper</title>
 <style>
   :root { --bg:#0e0e12; --card:#18181f; --line:#2a2a35; --text:#ececf1; --muted:#8a8a99; --accent:#9b5cff; --danger:#ff5c7a; }
   * { box-sizing:border-box }
   body { margin:0; font:15px/1.5 system-ui, sans-serif; background:var(--bg); color:var(--text) }
-  header { padding:18px 28px; border-bottom:1px solid var(--line); display:flex; align-items:center; gap:12px }
+  header { padding:18px 28px; padding-top:calc(18px + env(safe-area-inset-top)); border-bottom:1px solid var(--line);
+           display:flex; align-items:center; gap:12px; position:sticky; top:0; background:var(--bg); z-index:5 }
+  header img { width:30px; height:30px; border-radius:7px }
+  header .quit { margin-left:auto; padding:6px 12px; font-size:13px }
+  body { -webkit-tap-highlight-color:transparent; padding-bottom:env(safe-area-inset-bottom) }
   header h1 { font-size:20px; margin:0 } header span { color:var(--muted) }
   main { display:grid; grid-template-columns:340px 1fr; gap:24px; padding:24px 28px; max-width:1400px; margin:auto }
   @media (max-width:900px){ main { grid-template-columns:1fr } }
@@ -35,10 +48,20 @@
   .lv { font-size:11px; color:var(--muted); margin-left:6px } .lv.on { color:#ff2d55; font-weight:700 }
   .err { background:#ff5c7a22; color:var(--danger); padding:10px; border-radius:8px; margin-bottom:12px }
   .empty { color:var(--muted); padding:40px; text-align:center; border:1px dashed var(--line); border-radius:12px }
+  @media (max-width:600px){
+    header { padding-left:16px; padding-right:16px } header span.sub { display:none }
+    main { padding:16px; gap:0 }
+    .grid { grid-template-columns:1fr }
+    input, select, button { font-size:16px; padding:11px 12px }  /* 16px stops iPhone zooming on tap */
+    .clip a { display:inline-block; padding:6px 0 }
+  }
 </style>
 </head>
 <body>
-<header><h1>✂️ StreamClipper</h1><span>auto-clips the funniest & hypest moments</span></header>
+<header><img src="/static/icon-192.png" alt=""><h1>StreamClipper</h1><span class="sub">auto-clips the funniest &amp; hypest moments</span>
+  <form method="post" action="/quit" class="quit" style="margin-left:auto"
+        onsubmit="return confirm('Stop StreamClipper completely? Live clipping will stop too.')">
+    <button class="ghost quit" title="Stop StreamClipper">⏻ Quit</button></form></header>
 <main>
 <aside>
   {% if error %}<div class="err">{{ error }}</div>{% endif %}

@@ -33,6 +33,9 @@ def main(argv=None):
     w = sub.add_parser("web", help="start the web dashboard")
     w.add_argument("--port", type=int, default=5000)
 
+    sub.add_parser("app", help="start as a desktop app (own window, runs in the background)")
+    sub.add_parser("shortcut", help="put a StreamClipper icon on the desktop (Windows)")
+
     cfg = sub.add_parser("set", help="change a setting, e.g. 'set clips_per_video 8'")
     cfg.add_argument("key", choices=list(store.DEFAULT_SETTINGS))
     cfg.add_argument("value")
@@ -85,6 +88,12 @@ def main(argv=None):
                 else type(default)(v)
             store.save(db)
             print(f"{args.key} = {db['settings'][args.key]}")
+        elif args.cmd == "app":
+            from .app import main as app_main
+            app_main()
+        elif args.cmd == "shortcut":
+            from .app import make_shortcut
+            return make_shortcut()
         elif args.cmd == "web":
             from .web import app
             print(f"Open http://localhost:{args.port}")
