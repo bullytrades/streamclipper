@@ -35,7 +35,7 @@
   ul { list-style:none; padding:0; margin:12px 0 0 }
   li.s { display:flex; justify-content:space-between; align-items:center; padding:6px 0; border-top:1px solid var(--line) }
   .tag { font-size:12px; padding:2px 8px; border-radius:99px; margin-right:6px }
-  .twitch { background:#6441a533; color:#b48cff } .tiktok { background:#25f4ee22; color:#6ff } .kick { background:#53fc1822; color:#7f7 }
+  .twitch { background:#6441a533; color:#b48cff } .tiktok { background:#25f4ee22; color:#6ff } .kick { background:#53fc1822; color:#7f7 } .youtube { background:#ff000022; color:#ff6b6b }
   .settings label { display:flex; justify-content:space-between; align-items:center; margin:6px 0; color:var(--muted) }
   .settings input[type=number] { width:80px }
   #log { background:#0a0a0d; border-radius:8px; padding:10px; height:180px; overflow:auto; font:12px/1.5 ui-monospace, monospace; color:#b9b9c6; white-space:pre-wrap }
@@ -97,7 +97,7 @@
   <div class="card">
     <h2>Clip a single video</h2>
     <form method="post" action="/clip">
-      <input type="url" name="url" placeholder="Twitch VOD / TikTok / Kick URL" required>
+      <input type="url" name="url" placeholder="Twitch / YouTube / TikTok / Kick URL" required>
       <div class="row"><button style="flex:1">✂️ Clip it</button></div>
     </form>
   </div>
@@ -121,7 +121,10 @@
 </aside>
 
 <section>
-  <h2>Clips ({{ clips|length }})</h2>
+  <h2>Clips ({{ clips|length }})
+    <span style="float:right;text-transform:none;letter-spacing:0;font-size:13px">
+      {% if sort == 'best' %}<a href="/" style="color:var(--accent)">Newest</a> · <b>Best</b>
+      {% else %}<b>Newest</b> · <a href="/?sort=best" style="color:var(--accent)">Best</a>{% endif %}</span></h2>
   {% if clips %}
   <div class="grid">
   {% for c in clips %}

@@ -1,12 +1,13 @@
 """Persistent storage for streamers, settings and processed videos (a JSON file)."""
 import json
 import os
+import re
 import threading
 from pathlib import Path
 
 DATA_DIR = Path(os.environ.get("CLIPPER_DATA") or Path(__file__).resolve().parent.parent / "data")
 DB_FILE = DATA_DIR / "db.json"
-PLATFORMS = ("twitch", "tiktok", "kick")
+PLATFORMS = ("twitch", "youtube", "tiktok", "kick")
 
 DEFAULT_SETTINGS = {
     "clips_per_video": 5,       # how many highlights to cut from each video
@@ -50,6 +51,9 @@ def save(db):
 def parse_streamer(text, platform=None):
     """Accept 'name', '@name', or a full channel URL. Returns (platform, name)."""
     t = text.strip().rstrip("/")
+    yt = re.search(r"youtube\.com/(?:(@[^/?#]+)|channel/(UC[\w-]+)|c/([^/?#]+)|user/([^/?#]+))", t)
+    if yt:
+        return "youtube", next(g for g in yt.groups() if g).lstrip("@")
     for p, host in (("twitch", "twitch.tv/"), ("tiktok", "tiktok.com/@"), ("kick", "kick.com/")):
         if host in t:
             return p, t.split(host, 1)[1].split("/")[0].split("?")[0]

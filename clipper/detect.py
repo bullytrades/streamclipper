@@ -15,7 +15,8 @@ import numpy as np
 SAMPLE_RATE = 16000
 
 FUNNY = re.compile(
-    r"(kekw|lul|lmf?ao|lol+|omegalul|icant|💀|😂|🤣|haha+|xd|dead|crying|pepelaugh|kappa|bruh)", re.I)
+    r"(kekw|lul|lmf?ao|lol+|omegalul|icant|💀|😂|🤣|haha+|xd|dead|crying|pepelaugh|kappa|bruh"
+    r"|tears_of_joy|rolling_on_the_floor|skull|joy:)", re.I)
 HYPE = re.compile(r"(pog|poggers|w+\b|clip (it|that)|clipped|no way|holy|insane|omg|letsgo|lets go|🔥)", re.I)
 
 
@@ -78,10 +79,25 @@ def _chat_fields(c):
         return None, ""
     t = c.get("content_offset_seconds")
     msg = (c.get("message") or {}).get("body", "") if isinstance(c.get("message"), dict) else str(c.get("message", ""))
-    if t is None and "replayChatItemAction" in c:  # YouTube-style live_chat
-        t = int(c["replayChatItemAction"].get("videoOffsetTimeMsec", 0)) / 1000
-        msg = json.dumps(c)
+    if t is None and "replayChatItemAction" in c:  # YouTube live chat replay
+        r = c["replayChatItemAction"]
+        t = int(r.get("videoOffsetTimeMsec", 0)) / 1000
+        msg = " ".join(_yt_text(a) for a in r.get("actions", []))
     return t, msg
+
+
+def _yt_text(action):
+    """Plain text (emoji as :shortcut:) of one YouTube chat action."""
+    item = (action.get("addChatItemAction") or {}).get("item") or {}
+    r = item.get("liveChatTextMessageRenderer") or item.get("liveChatPaidMessageRenderer") or {}
+    parts = []
+    for run in (r.get("message") or {}).get("runs", []):
+        if "text" in run:
+            parts.append(run["text"])
+        elif "emoji" in run:
+            e = run["emoji"]
+            parts.append(" ".join(e.get("shortcuts", [])[:1]) or e.get("emojiId", ""))
+    return " ".join(parts)
 
 
 def score_series(loud, chat=None):
@@ -98,8 +114,31 @@ def score_series(loud, chat=None):
     return 0.45 * audio_z + 0.55 * chat_z, audio_z, chat_z
 
 
+MAX_CLIP = 60  # seconds - longest a clip may grow when the excitement keeps going
+
+
+def _quietest(loud, a, b):
+    """Second with the lowest loudness in [a, b] - a natural pause to cut on."""
+    a, b = max(0, a), min(len(loud) - 1, b)
+    return a if b <= a else a + int(np.argmin(loud[a:b + 1]))
+
+
+def _smart_edges(p, start, end, score, loud, sensitivity):
+    """Grow the clip while the moment is still going, then cut on pauses (not mid-word)."""
+    n = len(score)
+    keep_going = sensitivity * 0.6
+    t = end
+    while t < min(n, p + MAX_CLIP - (p - start)) and score[min(t, n - 1)] >= keep_going:
+        t += 1
+    end = min(n, t + 3) if t > end else end
+    if loud is not None and len(loud) == n:
+        start = _quietest(loud, start - 3, start + 2)
+        end = min(n, _quietest(loud, end - 2, end + 3) + 1)
+    return start, max(end, min(n, p + 3))
+
+
 def pick_moments(score, audio_z, chat_z, count, before, after, sensitivity,
-                 lo=0, hi=None, taken=()):
+                 lo=0, hi=None, taken=(), loud=None):
     """Top non-overlapping peaks whose position is in [lo, hi), away from already `taken` peaks."""
     n = len(score)
     hi = n if hi is None else min(hi, n)
@@ -118,7 +157,12 @@ def pick_moments(score, audio_z, chat_z, count, before, after, sensitivity,
             reasons.append("loud reaction")
         if chat_z is not None and chat_z[p] >= sensitivity * 0.7:
             reasons.append("chat went crazy")
-        out.append({"start": max(0, p - before), "end": min(n, p + after), "peak": p,
+        start, end = _smart_edges(p, max(0, p - before), min(n, p + after), score, loud, sensitivity)
+        if out and start < out[-1]["end"]:  # never overlap the previous clip: split the gap
+            mid = (out[-1]["peak"] + p) // 2
+            out[-1]["end"] = min(out[-1]["end"], mid)
+            start = max(start, mid)
+        out.append({"start": int(start), "end": int(end), "peak": p,
                     "score": round(float(score[p]), 2), "reason": " + ".join(reasons) or "spike"})
     return out
 
@@ -129,4 +173,4 @@ def find_highlights(video_path, chat_path=None, count=5, before=12, after=18, se
     if len(loud) == 0:
         return []
     score, audio_z, chat_z = score_series(loud, chat_activity(chat_path, len(loud)))
-    return pick_moments(score, audio_z, chat_z, count, before, after, sensitivity)
+    return pick_moments(score, audio_z, chat_z, count, before, after, sensitivity, loud=loud)

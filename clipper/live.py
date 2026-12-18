@@ -31,6 +31,9 @@ BUFFER_SECONDS = 240  # audio/video kept around the newest segment for context
 
 
 def live_url(platform, name):
+    if platform == "youtube":
+        from .fetch import youtube_channel
+        return youtube_channel(name) + "/live"
     return {
         "twitch": f"https://www.twitch.tv/{name}",
         "tiktok": f"https://www.tiktok.com/@{name}/live",
@@ -284,7 +287,8 @@ class LiveWatcher(threading.Thread):
             return
         taken = [p - buf_start for p in self.peaks]
         moments = detect.pick_moments(score, audio_z, chat_z, allowed, before, after,
-                                      float(s["sensitivity"]), lo=lo, hi=hi, taken=taken)
+                                      float(s["sensitivity"]), lo=lo, hi=hi, taken=taken,
+                                      loud=loud)
         files = [b[0] for b in self.buf]
         stamp = datetime.fromtimestamp(self.t0).strftime("%Y-%m-%d %H:%M")
         made = []

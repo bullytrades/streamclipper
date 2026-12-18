@@ -84,8 +84,10 @@ def _run(fn, *a, **kw):
 @app.get("/")
 def index():
     db = store.load()
-    clips = sorted(db["clips"], key=lambda c: c["created"], reverse=True)
-    return render_template("index.html", db=db, clips=clips, platforms=store.PLATFORMS, live_running=live.running,
+    sort = request.args.get("sort", "new")
+    clips = sorted(db["clips"], key=(lambda c: c.get("score", 0)) if sort == "best" else (lambda c: c["created"]),
+                   reverse=True)
+    return render_template("index.html", db=db, clips=clips, platforms=store.PLATFORMS, live_running=live.running, sort=sort,
                            hosted=HOSTED, has_password=bool(PASSWORD),
                            error=request.args.get("error"))
 

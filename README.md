@@ -1,14 +1,15 @@
 # ✂️ StreamClipper
 
-Automatically finds and cuts the **funniest / hypest moments** from Twitch, Kick and TikTok streamers,
+Automatically finds and cuts the **funniest / hypest moments** from Twitch, YouTube, Kick and TikTok streamers,
 from past videos **and from live streams while they're happening (including TikTok LIVE)**.
 
 ## How it picks moments
 Each second of the video gets a score from:
 - **Audio spikes**: sudden yelling, screaming, laughing or hype compared to the minute around it.
-- **Chat explosions** (Twitch VODs, Twitch live, TikTok LIVE): bursts of messages, weighted extra for `KEKW`, `LUL`, `LMAO`, `😂`, `💀`, `Pog`, `clip it`…
+- **Chat explosions** (Twitch VODs, YouTube stream replays, Twitch live, TikTok LIVE): bursts of messages, weighted extra for `KEKW`, `LUL`, `LMAO`, `😂`, `💀`, `Pog`, `clip it`…
 
 The top moments (no overlaps) become clips, with lead-in before the peak so the joke has its setup.
+Clips grow (up to 60s) while the moment keeps going and start and end on a pause, so they don't cut someone off mid-word.
 You can also export **vertical 9:16** versions ready for TikTok, Shorts and Reels.
 
 ## Setup (once)
@@ -31,7 +32,8 @@ Notes on Render's **free** plan:
 - Clips are wiped when it restarts, so download the ones you want to keep.
 - Render's paid **Starter** plan stays awake. Add a **Disk** mounted at `/var/data` and set
   `CLIPPER_DATA=/var/data` to keep clips and streamers across restarts.
-- Some sites (mostly TikTok and Kick) block servers in data centers. Twitch usually works.
+- Some sites block servers in data centers. YouTube is the strictest ("confirm you're not a bot"),
+  then TikTok and Kick. Twitch usually works. Run it on your own PC for those.
 
 ## Easiest on your own PC: install it as an app (Windows)
 After installing Python and ffmpeg, double-click **`Install StreamClipper.bat`**.
@@ -66,6 +68,7 @@ Open http://localhost:5000, then:
 python -m clipper add xqc -p twitch
 python -m clipper add https://kick.com/somestreamer
 python -m clipper add @someone -p tiktok
+python -m clipper add https://www.youtube.com/@somecreator   # uses past livestreams, else latest uploads
 python -m clipper list
 python -m clipper remove twitch xqc
 
