@@ -59,9 +59,15 @@
 </head>
 <body>
 <header><img src="/static/icon-192.png" alt=""><h1>StreamClipper</h1><span class="sub">auto-clips the funniest &amp; hypest moments</span>
+  {% if not hosted %}
   <form method="post" action="/quit" class="quit" style="margin-left:auto"
         onsubmit="return confirm('Stop StreamClipper completely? Live clipping will stop too.')">
-    <button class="ghost quit" title="Stop StreamClipper">⏻ Quit</button></form></header>
+    <button class="ghost quit" title="Stop StreamClipper">⏻ Quit</button></form>
+  {% elif has_password %}
+  <form method="post" action="/logout" class="quit" style="margin-left:auto">
+    <button class="ghost quit">Log out</button></form>
+  {% endif %}
+</header>
 <main>
 <aside>
   {% if error %}<div class="err">{{ error }}</div>{% endif %}

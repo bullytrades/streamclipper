@@ -1,5 +1,6 @@
 """Command line interface:  python -m clipper <command>"""
 import argparse
+import os
 import sys
 import time
 
@@ -31,7 +32,7 @@ def main(argv=None):
     sub.add_parser("live", help="watch all streamers and clip their LIVE streams as they happen")
 
     w = sub.add_parser("web", help="start the web dashboard")
-    w.add_argument("--port", type=int, default=5000)
+    w.add_argument("--port", type=int, default=int(os.environ.get("PORT", 5000)))
 
     sub.add_parser("app", help="start as a desktop app (own window, runs in the background)")
     sub.add_parser("shortcut", help="put a StreamClipper icon on the desktop (Windows)")
@@ -95,7 +96,8 @@ def main(argv=None):
             from .app import make_shortcut
             return make_shortcut()
         elif args.cmd == "web":
-            from .web import app
+            from .web import app, autostart
+            autostart()
             print(f"Open http://localhost:{args.port}")
             app.run(host="0.0.0.0", port=args.port, threaded=True)
     except ValueError as e:

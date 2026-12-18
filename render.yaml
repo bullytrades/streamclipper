@@ -1,0 +1,13 @@
+services:
+  - type: web
+    name: streamclipper
+    runtime: docker
+    plan: free
+    healthCheckPath: /healthz
+    envVars:
+      - key: APP_PASSWORD
+        sync: false          # Render asks you to type your password when you set it up
+      - key: SECRET_KEY
+        generateValue: true
+      - key: AUTO_LIVE
+        value: "1"

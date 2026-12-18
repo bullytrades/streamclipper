@@ -1,9 +1,10 @@
 """Persistent storage for streamers, settings and processed videos (a JSON file)."""
 import json
+import os
 import threading
 from pathlib import Path
 
-DATA_DIR = Path(__file__).resolve().parent.parent / "data"
+DATA_DIR = Path(os.environ.get("CLIPPER_DATA") or Path(__file__).resolve().parent.parent / "data")
 DB_FILE = DATA_DIR / "db.json"
 PLATFORMS = ("twitch", "tiktok", "kick")
 

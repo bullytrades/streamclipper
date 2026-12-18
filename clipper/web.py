@@ -1,15 +1,61 @@
 """Web dashboard: add streamers, start scans/clips, watch & download clips."""
+import hashlib
+import hmac
 import os
 import threading
 from collections import deque
 
-from flask import Flask, jsonify, redirect, render_template, request, send_from_directory, url_for
+from flask import (Flask, jsonify, redirect, render_template, request, send_from_directory, session,
+                   url_for)
 
 from . import pipeline, store
 from .live import manager as live
 from .cut import CLIPS_DIR
 
 app = Flask(__name__)
+
+# When hosted online, set APP_PASSWORD so only you can use it.
+PASSWORD = os.environ.get("APP_PASSWORD", "")
+HOSTED = bool(os.environ.get("HOSTED"))
+app.secret_key = os.environ.get("SECRET_KEY") or hashlib.sha256(
+    ("streamclipper:" + PASSWORD).encode()).hexdigest()
+app.config.update(SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SAMESITE="Lax",
+                  PERMANENT_SESSION_LIFETIME=60 * 60 * 24 * 90)
+OPEN_PATHS = ("/login", "/static/", "/manifest.webmanifest", "/healthz")
+
+
+@app.before_request
+def require_login():
+    if HOSTED and not PASSWORD and request.path != "/healthz":
+        return ("StreamClipper is locked: set the APP_PASSWORD setting on your host "
+                "(Render → your service → Environment), then reload this page."), 503
+    if PASSWORD and not session.get("ok") and not request.path.startswith(OPEN_PATHS):
+        return redirect(url_for("login"))
+
+
+@app.route("/login", methods=["GET", "POST"])
+def login():
+    if not PASSWORD:
+        return redirect(url_for("index"))
+    wrong = False
+    if request.method == "POST":
+        if hmac.compare_digest(request.form.get("password", "").encode(), PASSWORD.encode()):
+            session.permanent = True
+            session["ok"] = True
+            return redirect(url_for("index"))
+        wrong = True
+    return render_template("login.html", wrong=wrong)
+
+
+@app.post("/logout")
+def logout():
+    session.clear()
+    return redirect(url_for("login"))
+
+
+@app.get("/healthz")
+def healthz():
+    return "ok"
 LOG = deque(maxlen=300)
 JOB = {"running": False}
 
@@ -40,6 +86,7 @@ def index():
     db = store.load()
     clips = sorted(db["clips"], key=lambda c: c["created"], reverse=True)
     return render_template("index.html", db=db, clips=clips, platforms=store.PLATFORMS, live_running=live.running,
+                           hosted=HOSTED, has_password=bool(PASSWORD),
                            error=request.args.get("error"))
 
 
@@ -119,6 +166,8 @@ def status():
 
 @app.post("/quit")
 def quit_app():
+    if HOSTED:
+        return redirect(url_for("index"))
     """Stop StreamClipper completely (live watchers finish their current clip first)."""
     def bye():
         live.stop(wait=True)
@@ -137,3 +186,10 @@ def manifest():
 @app.get("/clips/<path:name>")
 def clip_file(name):
     return send_from_directory(CLIPS_DIR, name)
+
+
+def autostart():
+    """On a server, start watching live streams as soon as it boots (AUTO_LIVE=1)."""
+    if os.environ.get("AUTO_LIVE") and not live.running:
+        _log("Live watching started automatically")
+        live.start(log=_log)

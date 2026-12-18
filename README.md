@@ -18,7 +18,22 @@ You can also export **vertical 9:16** versions ready for TikTok, Shorts and Reel
    pip install -r requirements.txt
    ```
 
-## Easiest: install it as an app (Windows)
+## Put it online as a website (no PC needed)
+Runs on [Render](https://render.com) so you can open it from any phone or computer, anywhere.
+1. Sign in to render.com with GitHub.
+2. Click **New → Blueprint**, pick this repo and click **Connect**.
+3. When it asks for **APP_PASSWORD**, type the password you want for the site.
+4. Click **Apply** or **Deploy**, wait a few minutes, then open the `….onrender.com` link at the top of the page.
+
+Notes on Render's **free** plan:
+- It falls asleep after 15 minutes with nobody on the site. The first visit after that takes about a minute,
+  and live watching pauses while it's asleep.
+- Clips are wiped when it restarts, so download the ones you want to keep.
+- Render's paid **Starter** plan stays awake. Add a **Disk** mounted at `/var/data` and set
+  `CLIPPER_DATA=/var/data` to keep clips and streamers across restarts.
+- Some sites (mostly TikTok and Kick) block servers in data centers. Twitch usually works.
+
+## Easiest on your own PC: install it as an app (Windows)
 After installing Python and ffmpeg, double-click **`Install StreamClipper.bat`**.
 It installs everything and puts a **StreamClipper** icon on your desktop.
 
