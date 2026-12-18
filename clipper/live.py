@@ -22,7 +22,7 @@ import numpy as np
 import yt_dlp
 
 from . import detect, store
-from .cut import cut_segments
+from .cut import cut_segments, finish
 from .store import DATA_DIR
 
 LIVE_DIR = DATA_DIR / "live"
@@ -276,7 +276,7 @@ class LiveWatcher(threading.Thread):
         buf_start = self.buf[0][1]
         loud = np.concatenate([b[2] for b in self.buf])
         chat = self.chat.series(self.t0 + buf_start, len(loud))
-        score, audio_z, chat_z = detect.score_series(loud, chat)
+        score, audio_z, chat_z = detect.score_series(loud, chat, s["chat_weight"])
         # only look at seconds not checked before, and leave room for the post-peak part
         lo = self.scanned_upto - buf_start
         hi = len(loud) if final else len(loud) - after
@@ -296,9 +296,8 @@ class LiveWatcher(threading.Thread):
             abs_peak = buf_start + m["peak"]
             hhmmss = time.strftime("%H:%M:%S", time.gmtime(abs_peak))
             name = f"LIVE_{self.slug}_{datetime.now():%Y%m%d_%H%M%S}"
-            out = [cut_segments(files, m["start"], m["end"], name)]
-            if s["vertical"]:
-                out.append(cut_segments(files, m["start"], m["end"], name, vertical=True))
+            plain = cut_segments(files, m["start"], m["end"], name)
+            out, extra = finish(plain, m["peak"] - m["start"], s, log=self.log)
             self.peaks.append(abs_peak)
             self.recent.append(now)
             self.clips_made += 1
@@ -306,7 +305,7 @@ class LiveWatcher(threading.Thread):
                          "peak": abs_peak, "streamer": self.who, "live": True,
                          "title": f"🔴 LIVE {stamp} · {self.title}"[:150],
                          "source": live_url(self.platform, self.name),
-                         "files": [f.name for f in out], "created": int(now)})
+                         **extra, "files": out, "created": int(now)})
             self.log(f"  ✂ [{self.who}] live clip at {hhmmss} into stream ({m['reason']}, score {m['score']})")
         if made:
             store.add_clips(made)

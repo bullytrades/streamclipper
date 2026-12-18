@@ -4,7 +4,7 @@ import time
 from pathlib import Path
 
 from . import detect, fetch, store
-from .cut import cut
+from .cut import cut, finish
 
 
 def _slug(s, n=40):
@@ -20,17 +20,17 @@ def process_video(url, streamer="manual", title=None, settings=None, keep_downlo
     log(f"  analysing {'audio + chat' if chat else 'audio'}…")
     moments = detect.find_highlights(video, chat, count=int(s["clips_per_video"]),
                                      before=int(s["clip_before"]), after=int(s["clip_after"]),
-                                     sensitivity=float(s["sensitivity"]))
+                                     sensitivity=float(s["sensitivity"]),
+                                     chat_weight=float(s["chat_weight"]))
     log(f"  found {len(moments)} highlight(s)")
     made = []
     base = f"{_slug(streamer, 20)}_{_slug(title)}"
     for i, m in enumerate(moments, 1):
         name = f"{base}_{i:02d}_{int(m['peak'])}s"
-        files = [cut(video, m["start"], m["end"], name)]
-        if s["vertical"]:
-            files.append(cut(video, m["start"], m["end"], name, vertical=True))
-        clip = {**m, "streamer": streamer, "title": title, "source": url,
-                "files": [f.name for f in files], "created": int(time.time())}
+        plain = cut(video, m["start"], m["end"], name)
+        files, extra = finish(plain, m["peak"] - m["start"], s, log=log)
+        clip = {**m, **extra, "streamer": streamer, "title": title, "source": url,
+                "files": files, "created": int(time.time())}
         made.append(clip)
         log(f"  ✂ clip {i}: {m['start']}s–{m['end']}s ({m['reason']}, score {m['score']})")
     store.add_clips(made)

@@ -8,7 +8,8 @@ from collections import deque
 from flask import (Flask, jsonify, redirect, render_template, request, send_from_directory, session,
                    url_for)
 
-from . import pipeline, store
+from . import learn, pipeline, store
+from .captions import available as captions_available
 from .live import manager as live
 from .cut import CLIPS_DIR
 
@@ -88,7 +89,8 @@ def index():
     clips = sorted(db["clips"], key=(lambda c: c.get("score", 0)) if sort == "best" else (lambda c: c["created"]),
                    reverse=True)
     return render_template("index.html", db=db, clips=clips, platforms=store.PLATFORMS, live_running=live.running, sort=sort,
-                           hosted=HOSTED, has_password=bool(PASSWORD),
+                           hosted=HOSTED, has_password=bool(PASSWORD), fresh=store.is_fresh(),
+                           captions_ok=captions_available(),
                            error=request.args.get("error"))
 
 
@@ -134,6 +136,48 @@ def clip_url():
     if url:
         _run(pipeline.process_video, url)
     return redirect(url_for("index"))
+
+
+@app.post("/clips/rate")
+def rate_clip():
+    """👍 / 👎 a clip (press the same one again to clear) and retune detection."""
+    target, r = request.form["file"], int(request.form.get("r", 0))
+    db = store.load()
+    for c in db["clips"]:
+        if target in c["files"]:
+            c["rating"] = 0 if c.get("rating") == r else r
+    for change in learn.retune(db):
+        _log(f"🧠 learned from your ratings: {change}")
+    store.save(db)
+    return redirect(request.referrer or url_for("index"))
+
+
+@app.post("/restore")
+def restore():
+    """Re-add streamers/settings saved in this browser after the server lost them (e.g. Render restart)."""
+    data = request.get_json(silent=True) or {}
+    if not store.is_fresh():
+        return jsonify(restored=0)
+    db = store.load()
+    have = {(x["platform"], x["name"].lower()) for x in db["streamers"]}
+    n = 0
+    for st in data.get("streamers", [])[:200]:
+        p, name = str(st.get("platform", "")), str(st.get("name", "")).strip()[:100]
+        if p in store.PLATFORMS and name and (p, name.lower()) not in have:
+            db["streamers"].append({"platform": p, "name": name})
+            have.add((p, name.lower()))
+            n += 1
+    for k, v in (data.get("settings") or {}).items():
+        default = store.DEFAULT_SETTINGS.get(k)
+        if default is not None and type(v) in (type(default), int, float) and not isinstance(default, str):
+            db["settings"][k] = type(default)(v)
+        elif isinstance(default, str) and isinstance(v, str) and len(v) < 40:
+            db["settings"][k] = v
+    store.save(db)
+    live.sync()
+    if n:
+        _log(f"♻️ restored {n} saved streamer(s) from this device")
+    return jsonify(restored=n)
 
 
 @app.post("/clips/delete")

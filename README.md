@@ -12,11 +12,22 @@ The top moments (no overlaps) become clips, with lead-in before the peak so the 
 Clips grow (up to 60s) while the moment keeps going and start and end on a pause, so they don't cut someone off mid-word.
 You can also export **vertical 9:16** versions ready for TikTok, Shorts and Reels.
 
+**Auto captions & titles** (on your PC): every clip is transcribed with Whisper. It gets big TikTok-style captions
+(current word in yellow) burned in, plus a quote of what was said at the peak to use as a title.
+Install with `pip install -r requirements-captions.txt` (the Windows installer does it for you).
+
+**It learns from you:** rate clips 👍/👎. Once you've rated a few, it raises the bar for weak moments and
+weighs chat vs. audio the way you like. The new values show in Settings.
+
+**Your streamers are remembered** on each phone/computer you use. If the server loses its data
+(Render's free plan does when it restarts), opening the site brings them back automatically.
+
 ## Setup (once)
 1. Install **Python 3.10+** and **ffmpeg** (Windows: `winget install ffmpeg`, Mac: `brew install ffmpeg`).
 2. In this folder:
    ```
    pip install -r requirements.txt
+   pip install -r requirements-captions.txt    # optional: auto captions & titles
    ```
 
 ## Put it online as a website (no PC needed)
@@ -29,7 +40,9 @@ Runs on [Render](https://render.com) so you can open it from any phone or comput
 Notes on Render's **free** plan:
 - It falls asleep after 15 minutes with nobody on the site. The first visit after that takes about a minute,
   and live watching pauses while it's asleep.
-- Clips are wiped when it restarts, so download the ones you want to keep.
+- Clips are wiped when it restarts, so download the ones you want to keep. Your streamers and settings
+  come back automatically from your browser.
+- Auto captions aren't installed online (too heavy for the free plan). Use your PC for captioned clips.
 - Render's paid **Starter** plan stays awake. Add a **Disk** mounted at `/var/data` and set
   `CLIPPER_DATA=/var/data` to keep clips and streamers across restarts.
 - Some sites block servers in data centers. YouTube is the strictest ("confirm you're not a bot"),

@@ -100,7 +100,7 @@ def _yt_text(action):
     return " ".join(parts)
 
 
-def score_series(loud, chat=None):
+def score_series(loud, chat=None, chat_weight=0.55):
     """Combine per-second loudness and chat activity into one excitement score.
     Returns (score, audio_z, chat_z or None)."""
     audio_z = _rolling_zscore(loud)
@@ -111,7 +111,8 @@ def score_series(loud, chat=None):
     # chat reacts a few seconds *after* the moment, so shift it back ~5s
     chat = np.roll(np.convolve(chat, np.ones(8), mode="same"), -5)
     chat_z = _rolling_zscore(chat, window=300)
-    return 0.45 * audio_z + 0.55 * chat_z, audio_z, chat_z
+    w = min(0.9, max(0.1, float(chat_weight)))
+    return (1 - w) * audio_z + w * chat_z, audio_z, chat_z
 
 
 MAX_CLIP = 60  # seconds - longest a clip may grow when the excitement keeps going
@@ -163,14 +164,17 @@ def pick_moments(score, audio_z, chat_z, count, before, after, sensitivity,
             out[-1]["end"] = min(out[-1]["end"], mid)
             start = max(start, mid)
         out.append({"start": int(start), "end": int(end), "peak": p,
+                    "audio": round(float(audio_z[p]), 2),
+                    "chat": None if chat_z is None else round(float(chat_z[p]), 2),
                     "score": round(float(score[p]), 2), "reason": " + ".join(reasons) or "spike"})
     return out
 
 
-def find_highlights(video_path, chat_path=None, count=5, before=12, after=18, sensitivity=2.0):
+def find_highlights(video_path, chat_path=None, count=5, before=12, after=18, sensitivity=2.0,
+                    chat_weight=0.55):
     """Return a list of {'start','end','peak','score','reason'} sorted by time."""
     loud = audio_loudness(video_path)
     if len(loud) == 0:
         return []
-    score, audio_z, chat_z = score_series(loud, chat_activity(chat_path, len(loud)))
+    score, audio_z, chat_z = score_series(loud, chat_activity(chat_path, len(loud)), chat_weight)
     return pick_moments(score, audio_z, chat_z, count, before, after, sensitivity, loud=loud)

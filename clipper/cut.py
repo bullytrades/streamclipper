@@ -1,47 +1,87 @@
-"""Cutting clips out of a video with ffmpeg."""
+"""Cutting clips out of a video with ffmpeg, plus vertical + caption versions."""
+import os
 import subprocess
 from pathlib import Path
 
+from . import captions
 from .store import DATA_DIR
 
 CLIPS_DIR = DATA_DIR / "clips"
+ENCODE = ["-c:v", "libx264", "-preset", "veryfast", "-crf", "20",
+          "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart"]
 
 # 9:16 layout: the full frame centered on top of a blurred, zoomed copy of itself
 VERTICAL_FILTER = (
     "[0:v]split=2[bg][fg];"
     "[bg]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,boxblur=20:2[bgb];"
     "[fg]scale=1080:-2[fgs];"
-    "[bgb][fgs]overlay=(W-w)/2:(H-h)/2[v]"
+    "[bgb][fgs]overlay=(W-w)/2:(H-h)/2"
 )
 
 
-def cut(video, start, end, name, vertical=False):
+def cut(video, start, end, name):
+    """Plain clip [start, end) seconds out of one video file."""
     CLIPS_DIR.mkdir(parents=True, exist_ok=True)
-    out = CLIPS_DIR / f"{name}{'_vertical' if vertical else ''}.mp4"
-    cmd = ["ffmpeg", "-y", "-v", "error", "-ss", f"{start:.2f}", "-i", str(video),
-           "-t", f"{end - start:.2f}"]
-    if vertical:
-        cmd += ["-filter_complex", VERTICAL_FILTER, "-map", "[v]", "-map", "0:a?"]
-    cmd += ["-c:v", "libx264", "-preset", "veryfast", "-crf", "20",
-            "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart", str(out)]
-    subprocess.run(cmd, check=True)
+    out = CLIPS_DIR / f"{name}.mp4"
+    subprocess.run(["ffmpeg", "-y", "-v", "error", "-ss", f"{start:.2f}", "-i", str(video),
+                    "-t", f"{end - start:.2f}", *ENCODE, str(out)], check=True)
     return out
 
 
-def cut_segments(segments, start, end, name, vertical=False):
-    """Cut [start, end) seconds out of a list of consecutive recorded segment files."""
+def cut_segments(segments, start, end, name):
+    """Plain clip [start, end) seconds out of consecutive recorded live segments."""
     CLIPS_DIR.mkdir(parents=True, exist_ok=True)
     listing = CLIPS_DIR / f".{name}.txt"
-    listing.write_text("".join(f"file '{Path(f).resolve()}'\n" for f in segments))
+    listing.write_text("".join(f"file '{Path(f).resolve().as_posix()}'\n" for f in segments))
     try:
-        out = CLIPS_DIR / f"{name}{'_vertical' if vertical else ''}.mp4"
-        cmd = ["ffmpeg", "-y", "-v", "error", "-f", "concat", "-safe", "0", "-i", str(listing),
-               "-ss", f"{start:.2f}", "-t", f"{end - start:.2f}"]
-        if vertical:
-            cmd += ["-filter_complex", VERTICAL_FILTER, "-map", "[v]", "-map", "0:a?"]
-        cmd += ["-c:v", "libx264", "-preset", "veryfast", "-crf", "20",
-                "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart", str(out)]
-        subprocess.run(cmd, check=True)
+        out = CLIPS_DIR / f"{name}.mp4"
+        subprocess.run(["ffmpeg", "-y", "-v", "error", "-f", "concat", "-safe", "0", "-i", str(listing),
+                        "-ss", f"{start:.2f}", "-t", f"{end - start:.2f}", *ENCODE, str(out)], check=True)
         return out
     finally:
         listing.unlink(missing_ok=True)
+
+
+def _render(src, out, vertical=False, ass=None):
+    """Re-render src as out, optionally 9:16 and/or with burned-in captions.
+    Runs inside CLIPS_DIR with relative names so Windows paths (C:\\...) never reach the filter."""
+    chain = VERTICAL_FILTER if vertical else "[0:v]null"
+    if ass:
+        chain += f",subtitles={ass.name}"
+    subprocess.run(["ffmpeg", "-y", "-v", "error", "-i", src.name, "-filter_complex", chain + "[v]",
+                    "-map", "[v]", "-map", "0:a?", *ENCODE, out.name], check=True, cwd=CLIPS_DIR)
+    return out
+
+
+def finish(plain, peak_offset, settings, log=print):
+    """Turn a plain clip into the final files. Returns (file names, extra clip info)."""
+    files, extra = [plain], {}
+    words = []
+    if settings.get("captions"):
+        try:
+            words = captions.transcribe(plain, settings.get("caption_model", "base"), log=log)
+        except Exception as e:  # noqa: BLE001 - captions are a bonus; never lose the clip
+            log(f"  captions failed: {e}")
+    if words:
+        extra["quote"] = captions.quote(words, peak_offset)
+        extra["transcript"] = " ".join(w["word"] for w in words)
+    tmp = []
+    try:
+        if settings.get("vertical"):
+            ass = None
+            if words:
+                ass = captions.write_ass(words, CLIPS_DIR / f".{plain.stem}_v.ass", 1080, 1920, vertical=True)
+                tmp.append(ass)
+            files.append(_render(plain, plain.with_name(f"{plain.stem}_vertical.mp4"), True, ass))
+        if words:  # burn captions into the normal version too
+            w, h = captions.video_size(plain)
+            ass = captions.write_ass(words, CLIPS_DIR / f".{plain.stem}_h.ass", w, h)
+            tmp.append(ass)
+            capped = _render(plain, plain.with_name(f".{plain.stem}_cap.mp4"), False, ass)
+            os.replace(capped, plain)
+    except subprocess.CalledProcessError as e:
+        log(f"  could not make extra versions: {e}")
+    finally:
+        for f in tmp:
+            f.unlink(missing_ok=True)
+    return [f.name for f in files], extra

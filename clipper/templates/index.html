@@ -46,6 +46,10 @@
   .clip a { color:var(--accent); font-size:13px; margin-right:10px }
   button.live { background:#ff2d55 } button.stop { background:#3a3a46 }
   .lv { font-size:11px; color:var(--muted); margin-left:6px } .lv.on { color:#ff2d55; font-weight:700 }
+  .hint { font-size:12px; color:var(--muted); margin:6px 0 } .hint code { color:var(--text) }
+  .quote { font-size:14px; margin:4px 0; color:#fff; font-style:italic }
+  .rate { display:inline } .rate button { background:transparent; border:1px solid var(--line); padding:3px 9px; font-size:15px }
+  .rate button.on { background:#9b5cff44; border-color:var(--accent) }
   .err { background:#ff5c7a22; color:var(--danger); padding:10px; border-radius:8px; margin-bottom:12px }
   .empty { color:var(--muted); padding:40px; text-align:center; border:1px dashed var(--line); border-radius:12px }
   @media (max-width:600px){
@@ -113,6 +117,14 @@
       <label>Max live clips per hour <input type="number" name="live_clips_per_hour" min="1" value="{{ db.settings.live_clips_per_hour }}"></label>
       <label>Check if live every (min) <input type="number" step="0.5" name="live_check_minutes" min="0.5" value="{{ db.settings.live_check_minutes }}"></label>
       <label>Also make vertical (TikTok) <input type="checkbox" name="vertical" {% if db.settings.vertical %}checked{% endif %}></label>
+      <label>Auto captions &amp; titles <input type="checkbox" name="captions" {% if db.settings.captions %}checked{% endif %}></label>
+      {% if db.settings.captions and not captions_ok %}<div class="hint">Captions need one more install on this computer:
+        <code>pip install faster-whisper</code></div>{% endif %}
+      <label>Caption accuracy <select name="caption_model">
+        {% for m, label in [('tiny','Fast'), ('base','Balanced'), ('small','Best (slow)')] %}
+        <option value="{{ m }}" {% if db.settings.caption_model == m %}selected{% endif %}>{{ label }}</option>{% endfor %}
+      </select></label>
+      <div class="hint">🧠 Rate clips 👍/👎 and it tunes itself · chat weight {{ db.settings.chat_weight }}</div>
       <div class="row"><button class="ghost" style="flex:1">Save settings</button></div>
     </form>
   </div>
@@ -130,11 +142,19 @@
   {% for c in clips %}
     <div class="clip card" style="margin:0">
       <video src="/clips/{{ c.files[0] }}" controls preload="metadata"></video>
+      {% if c.quote %}<div class="quote">{{ c.quote }}</div>{% endif %}
       <div class="t" title="{{ c.title }}">{{ c.title }}</div>
       <div class="meta">{% if c.live %}<b style="color:#ff2d55">LIVE</b> · {% endif %}{{ c.streamer }} · {{ c.start }}s–{{ c.end }}s · {{ c.reason }} · score {{ c.score }}</div>
       {% for f in c.files %}<a href="/clips/{{ f }}" download>⬇ {{ 'vertical' if 'vertical' in f else 'download' }}</a>{% endfor %}
       <a href="{{ c.source }}" target="_blank">source</a>
+      {% if c.transcript %}<a href="#" onclick="navigator.clipboard.writeText({{ (c.quote ~ '\n\n' ~ c.transcript)|tojson|forceescape }});this.textContent='copied ✓';return false">copy caption</a>{% endif %}
+      <div style="margin-top:6px">
+      {% for r, icon in [(1,'👍'), (-1,'👎')] %}
+        <form method="post" action="/clips/rate" class="rate"><input type="hidden" name="file" value="{{ c.files[0] }}">
+          <input type="hidden" name="r" value="{{ r }}"><button class="{{ 'on' if c.rating == r }}">{{ icon }}</button></form>
+      {% endfor %}
       <form method="post" action="/clips/delete" style="display:inline"><input type="hidden" name="file" value="{{ c.files[0] }}"><button class="x">delete</button></form>
+      </div>
     </div>
   {% endfor %}
   </div>
@@ -142,6 +162,21 @@
 </section>
 </main>
 <script>
+// Keep a copy of your streamers & settings on this device, so a server that lost its
+// storage (Render free plan sleeping/restarting) gets them back automatically.
+(async () => {
+  const KEY = 'streamclipper-backup';
+  const server = {{ {'streamers': db.streamers, 'settings': db.settings}|tojson }};
+  const fresh = {{ fresh|tojson }};
+  let saved = null;
+  try { saved = JSON.parse(localStorage.getItem(KEY) || 'null'); } catch (e) {}
+  if (fresh && saved && saved.streamers && saved.streamers.length) {
+    const r = await fetch('/restore', {method: 'POST', headers: {'Content-Type': 'application/json'},
+                                       body: JSON.stringify(saved)});
+    if (r.ok && (await r.json()).restored) { location.reload(); return; }
+  }
+  if (!fresh || !saved) localStorage.setItem(KEY, JSON.stringify(server));
+})();
 let wasRunning = false, lastClips = -1;
 async function poll() {
   try {

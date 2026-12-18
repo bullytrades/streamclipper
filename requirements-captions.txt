@@ -1,0 +1,2 @@
+# Auto captions + quote titles (runs on your own computer; downloads a ~140 MB model the first time)
+faster-whisper>=1.0
