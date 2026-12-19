@@ -80,7 +80,9 @@ Open http://localhost:5000, then:
 
 ## Post a clip in one tap
 
-Every clip has a **📤 Post** button. It writes a title, a YouTube description (with credit to the
+Every clip has a **📤 Post** button. It writes a catchy title (it spots scary / rage / clutch / fail / funny
+moments from what was said, and the Roblox game from the stream title - tap **🎲 New title** for another),
+a full YouTube description (with credit to the
 streamer) and a TikTok caption for you, using your channel name and hashtags from Settings.
 
 - **iPhone (the website):** tap 📤 Post → **Share video to YouTube / TikTok…** → pick the YouTube or

@@ -92,7 +92,9 @@ def index():
                            hosted=HOSTED, has_password=bool(PASSWORD), fresh=store.is_fresh(),
                            captions_ok=captions_available(), cookies=fetch.cookies_path(),
                            secret_cookies=fetch.cookies_path() == fetch.SECRET_COOKIES,
-                           error=request.args.get("error"))
+                           error=request.args.get("error"),
+                           post_titles={c["files"][0]: posting.post_text(c, db["settings"], db["streamers"])["title"]
+                                        for c in clips if c.get("files")})
 
 
 @app.post("/streamers")
@@ -180,7 +182,8 @@ def clip_post_text():
     clip = next((c for c in db["clips"] if request.args.get("file") in c["files"]), None)
     if not clip:
         return jsonify(error="not_found"), 404
-    return jsonify(posting.post_text(clip, db["settings"], db["streamers"]))
+    variant = request.args.get("v", "0")
+    return jsonify(posting.post_text(clip, db["settings"], db["streamers"], int(variant) if variant.isdigit() else 0))
 
 
 @app.post("/clips/posted")
