@@ -8,7 +8,7 @@ from collections import deque
 from flask import (Flask, jsonify, redirect, render_template, request, send_from_directory, session,
                    url_for)
 
-from . import fetch, learn, pipeline, profiles, store
+from . import fetch, learn, pipeline, posting, profiles, store
 from .captions import available as captions_available
 from .live import manager as live
 from .cut import CLIPS_DIR
@@ -171,6 +171,30 @@ def upload_cookies():
     fetch.COOKIES_FILE.write_text(text, encoding="utf-8")
     _log("🍪 YouTube cookies saved")
     return redirect(url_for("index"))
+
+
+@app.get("/clips/post")
+def clip_post_text():
+    """Title, description and caption ready to paste into YouTube / TikTok."""
+    db = store.load()
+    clip = next((c for c in db["clips"] if request.args.get("file") in c["files"]), None)
+    if not clip:
+        return jsonify(error="not_found"), 404
+    return jsonify(posting.post_text(clip, db["settings"], db["streamers"]))
+
+
+@app.post("/clips/posted")
+def clip_posted():
+    """Remember where a clip was posted so the dashboard can show it."""
+    where = request.form.get("where", "")
+    if where not in ("youtube", "tiktok", "other"):
+        return jsonify(ok=False), 400
+    db = store.load()
+    for c in db["clips"]:
+        if request.form.get("file") in c["files"]:
+            c["posted"] = sorted(set(c.get("posted") or []) | {where})
+    store.save(db)
+    return jsonify(ok=True)
 
 
 @app.post("/clips/rate")

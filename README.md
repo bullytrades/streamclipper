@@ -78,6 +78,21 @@ Open http://localhost:5000, then:
 - **Clip a single video**: paste any VOD, Kick video or TikTok URL.
 - Watch, download or delete clips. Files are saved in `data/clips/`.
 
+## Post a clip in one tap
+
+Every clip has a **📤 Post** button. It writes a title, a YouTube description (with credit to the
+streamer) and a TikTok caption for you, using your channel name and hashtags from Settings.
+
+- **iPhone (the website):** tap 📤 Post → **Share video to YouTube / TikTok…** → pick the YouTube or
+  TikTok app. The caption is already copied, so just paste it in. The vertical version is used if
+  you made one.
+- **PC:** tap 📤 Post → **Download video** → copy the title/description → **Open YouTube upload** or
+  **Open TikTok upload** and drop the file in.
+- Tap **✓ Posted on YouTube / TikTok** afterwards so you can see which clips you've posted already.
+
+(YouTube and TikTok only let unreviewed apps upload *private* videos through their API, so StreamClipper
+hands the clip to the real apps instead - that way your posts are public right away.)
+
 ## Or use the command line
 ```
 python -m clipper add xqc -p twitch

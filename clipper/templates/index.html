@@ -23,10 +23,12 @@
   body { -webkit-tap-highlight-color:transparent; padding-bottom:env(safe-area-inset-bottom) }
   header h1 { font-size:20px; margin:0 } header span { color:var(--muted) }
   main { display:grid; grid-template-columns:340px 1fr; gap:24px; padding:24px 28px; max-width:1400px; margin:auto }
-  @media (max-width:900px){ main { grid-template-columns:1fr } }
+  @media (max-width:900px){ main { grid-template-columns:minmax(0,1fr) } }
+  main > * { min-width:0 } .card { overflow-wrap:anywhere }
+  .clip video { display:block }
   .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:18px; margin-bottom:20px }
   h2 { font-size:15px; margin:0 0 12px; text-transform:uppercase; letter-spacing:.06em; color:var(--muted) }
-  input, select, button { font:inherit; color:var(--text); background:#101016; border:1px solid var(--line); border-radius:8px; padding:8px 10px }
+  input, select, button, textarea { font:inherit; color:var(--text); background:#101016; border:1px solid var(--line); border-radius:8px; padding:8px 10px }
   input[type=text], input[type=url] { width:100% }
   button { background:var(--accent); border:0; cursor:pointer; font-weight:600 }
   button.ghost { background:transparent; border:1px solid var(--line); color:var(--muted) }
@@ -63,13 +65,32 @@
   .pcard .lv1 { display:inline-block; background:#ff2d55; color:#fff; font-size:11px; font-weight:700; padding:1px 7px; border-radius:6px; margin-right:6px }
   .pcard a { color:var(--accent); font-size:13px }
   .pcard.miss { color:var(--muted); font-size:14px; align-items:center }
+  .postbtn { background:linear-gradient(#ff4f8b,#e8114f); padding:5px 12px; font-size:13px; margin:6px 6px 0 0 }
+  .posted { display:inline-block; font-size:12px; color:#3ef08a; margin-right:6px }
+  #postModal { position:fixed; inset:0; background:#000a; display:none; align-items:flex-end; justify-content:center; z-index:50 }
+  #postModal.open { display:flex }
+  @media (min-width:700px){ #postModal { align-items:center } }
+  .pm { background:var(--card); border:1px solid var(--line); border-radius:18px 18px 0 0; width:min(560px,100vw);
+        max-height:92vh; overflow:auto; padding:18px; padding-bottom:calc(18px + env(safe-area-inset-bottom)) }
+  @media (min-width:700px){ .pm { border-radius:18px } }
+  .pm h3 { margin:0 0 10px; font-size:18px } .pm label.f { display:block; font-size:12px; color:var(--muted); margin:10px 0 4px }
+  .pm input, .pm textarea { width:100%; box-sizing:border-box } .pm textarea { min-height:120px; font:13px/1.4 system-ui }
+  .pm video { width:100%; max-height:34vh; border-radius:10px; background:#000 }
+  .pm .big { width:100%; padding:14px; font-size:17px; margin-top:12px }
+  .pm .grid2 { display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-top:8px }
+  .pm .grid2 button, .pm .grid2 a { display:block; text-align:center; padding:11px; border-radius:10px; font-weight:600; font-size:14px;
+        background:#262633; color:var(--text); text-decoration:none; border:1px solid var(--line) }
+  .pm .note { font-size:12px; color:var(--muted); margin-top:10px; line-height:1.45 }
+  .toast { position:fixed; left:50%; bottom:30px; transform:translateX(-50%); background:#3ef08a; color:#062; font-weight:700;
+           padding:10px 18px; border-radius:99px; z-index:60; opacity:0; transition:opacity .2s; pointer-events:none }
+  .toast.on { opacity:1 }
   .err { background:#ff5c7a22; color:var(--danger); padding:10px; border-radius:8px; margin-bottom:12px }
   .empty { color:var(--muted); padding:40px; text-align:center; border:1px dashed var(--line); border-radius:12px }
   @media (max-width:600px){
     header { padding-left:16px; padding-right:16px } header span.sub { display:none }
     main { padding:16px; gap:0 }
-    .grid { grid-template-columns:1fr }
-    input, select, button { font-size:16px; padding:11px 12px }  /* 16px stops iPhone zooming on tap */
+    .grid { grid-template-columns:minmax(0,1fr) }
+    input, select, button, textarea { font-size:16px; padding:11px 12px }  /* 16px stops iPhone zooming on tap */
     .clip a { display:inline-block; padding:6px 0 }
   }
 </style>
@@ -142,6 +163,8 @@
         {% for m, label in [('tiny','Fast'), ('base','Balanced'), ('small','Best (slow)')] %}
         <option value="{{ m }}" {% if db.settings.caption_model == m %}selected{% endif %}>{{ label }}</option>{% endfor %}
       </select></label>
+      <label>Channel name <input type="text" name="channel_name" value="{{ db.settings.channel_name }}" style="width:150px"></label>
+      <label>Hashtags <input type="text" name="hashtags" value="{{ db.settings.hashtags }}" style="width:150px"></label>
       <div class="hint">🧠 Rate clips 👍/👎 and it tunes itself · chat weight {{ db.settings.chat_weight }}</div>
       <div class="row"><button class="ghost" style="flex:1">Save settings</button></div>
     </form>
@@ -180,6 +203,8 @@
       <div class="meta">{% if c.live %}<b style="color:#ff2d55">LIVE</b> · {% endif %}{{ c.streamer }} · {{ c.start }}s–{{ c.end }}s · {{ c.reason }} · score {{ c.score }}</div>
       {% for f in c.files %}<a href="/clips/{{ f }}" download>⬇ {{ 'vertical' if 'vertical' in f else 'download' }}</a>{% endfor %}
       <a href="{{ c.source }}" target="_blank">source</a>
+      <button class="postbtn" onclick="openPost({{ c.files[0]|tojson|forceescape }})">📤 Post</button>
+      {% for w in c.posted or [] %}<span class="posted">✓ {{ {'youtube':'YouTube','tiktok':'TikTok','other':'posted'}[w] }}</span>{% endfor %}
       {% if c.transcript %}<a href="#" onclick="navigator.clipboard.writeText({{ (c.quote ~ '\n\n' ~ c.transcript)|tojson|forceescape }});this.textContent='copied ✓';return false">copy caption</a>{% endif %}
       <div style="margin-top:6px">
       {% for r, icon in [(1,'👍'), (-1,'👎')] %}
@@ -194,7 +219,73 @@
   {% else %}<div class="empty">No clips yet — add a streamer and hit Scan, or paste a video URL.</div>{% endif %}
 </section>
 </main>
+<div id="postModal" onclick="if(event.target===this)closePost()">
+  <div class="pm">
+    <h3>📤 Post this clip</h3>
+    <video id="pmVideo" controls playsinline preload="metadata"></video>
+    <label class="f">Title</label><input id="pmTitle" maxlength="100">
+    <label class="f">Description (YouTube)</label><textarea id="pmDesc"></textarea>
+    <label class="f">Caption (TikTok)</label><textarea id="pmCap" style="min-height:70px"></textarea>
+    <button class="big" id="pmShare" onclick="shareClip()">Share video to YouTube / TikTok…</button>
+    <div class="grid2">
+      <button onclick="copyText('pmTitle','Title copied')">Copy title</button>
+      <button onclick="copyText('pmDesc','Description copied')">Copy description</button>
+      <button onclick="copyText('pmCap','TikTok caption copied')">Copy TikTok caption</button>
+      <a id="pmDl" download>⬇ Download video</a>
+      <a href="https://www.youtube.com/upload" target="_blank" rel="noopener" onclick="markPosted('youtube')">Open YouTube upload ↗</a>
+      <a href="https://www.tiktok.com/upload" target="_blank" rel="noopener" onclick="markPosted('tiktok')">Open TikTok upload ↗</a>
+    </div>
+    <div class="note" id="pmNote"></div>
+    <div class="grid2"><button onclick="markPosted('youtube',1)">✓ Posted on YouTube</button><button onclick="markPosted('tiktok',1)">✓ Posted on TikTok</button></div>
+    <button class="ghost big" onclick="closePost()" style="font-size:15px;padding:11px">Close</button>
+  </div>
+</div>
+<div class="toast" id="toast"></div>
 <script>
+// ---------------------------------------------------------------- posting a clip
+let PM = null;
+const toast = t => { const el = document.getElementById('toast'); el.textContent = t; el.classList.add('on');
+                     setTimeout(() => el.classList.remove('on'), 1800); };
+async function copyRaw(text) {
+  try { await navigator.clipboard.writeText(text); return true; } catch (e) {}
+  const ta = Object.assign(document.createElement('textarea'), {value: text}); document.body.appendChild(ta);
+  ta.select(); let ok = false; try { ok = document.execCommand('copy'); } catch (e) {} ta.remove(); return ok;
+}
+async function copyText(id, msg) { if (await copyRaw(document.getElementById(id).value)) toast(msg + ' ✓'); }
+async function openPost(file) {
+  const r = await fetch('/clips/post?file=' + encodeURIComponent(file)); if (!r.ok) return;
+  const p = await r.json(); PM = {file, p, blob: null};
+  pmTitle.value = p.title; pmDesc.value = p.description; pmCap.value = p.caption;
+  pmVideo.src = '/clips/' + encodeURIComponent(p.file); pmDl.href = pmVideo.src; pmDl.download = p.file;
+  const canShare = window.isSecureContext && navigator.canShare;
+  pmShare.style.display = canShare ? '' : 'none';
+  pmNote.innerHTML = (canShare
+      ? '<b>On your phone:</b> tap <b>Share</b>, pick <b>YouTube</b> or <b>TikTok</b>, then paste - the caption is copied for you.'
+      : '<b>On a computer:</b> download the video, copy the text, then open YouTube or TikTok upload.')
+    + (p.vertical ? '' : '<br>Tip: turn on <b>Also make vertical (TikTok)</b> in Settings for Shorts/TikTok-shaped clips.');
+  document.getElementById('postModal').classList.add('open');
+  // fetch the video now, so tapping Share opens the share sheet straight away
+  if (canShare) fetch(pmVideo.src).then(x => x.blob()).then(b => { if (PM && PM.file === file) PM.blob = b; }).catch(() => {});
+}
+function closePost() { document.getElementById('postModal').classList.remove('open'); pmVideo.pause(); PM = null; }
+async function shareClip() {
+  if (!PM) return;
+  if (!PM.blob) { toast('Getting the video ready…'); try { PM.blob = await (await fetch(pmVideo.src)).blob(); } catch (e) { return; } }
+  const f = new File([PM.blob], PM.p.file, {type: 'video/mp4'});
+  await copyRaw(pmCap.value);  // ready to paste in TikTok / YouTube
+  const data = {files: [f], title: pmTitle.value};
+  if (!navigator.canShare(data)) { toast("This browser can't share videos - use Download"); return; }
+  try { await navigator.share(data); toast('Caption copied - paste it in the app ✓'); }
+  catch (e) { if (e.name !== 'AbortError') toast('Sharing failed - use Download instead'); }
+}
+async function markPosted(where, reload) {
+  if (!PM) return;
+  if (!reload) { await copyRaw(where === 'tiktok' ? pmCap.value : pmDesc.value);
+                 toast((where === 'tiktok' ? 'Caption' : 'Description') + ' copied ✓'); return; }
+  const body = new URLSearchParams({file: PM.file, where});
+  await fetch('/clips/posted', {method: 'POST', body}); toast('Marked as posted ✓'); setTimeout(() => location.reload(), 700);
+}
+
 // Keep a copy of your streamers & settings on this device, so a server that lost its
 // storage (Render free plan sleeping/restarting) gets them back automatically.
 (async () => {
