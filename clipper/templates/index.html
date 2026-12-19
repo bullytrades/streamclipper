@@ -135,8 +135,9 @@
       <label>Check if live every (min) <input type="number" step="0.5" name="live_check_minutes" min="0.5" value="{{ db.settings.live_check_minutes }}"></label>
       <label>Also make vertical (TikTok) <input type="checkbox" name="vertical" {% if db.settings.vertical %}checked{% endif %}></label>
       <label>Auto captions &amp; titles <input type="checkbox" name="captions" {% if db.settings.captions %}checked{% endif %}></label>
-      {% if db.settings.captions and not captions_ok %}<div class="hint">Captions need one more install on this computer:
-        <code>pip install faster-whisper</code></div>{% endif %}
+      {% if db.settings.captions and not captions_ok %}<div class="hint">{% if hosted %}Captions only work in the PC
+        version (too heavy for this server) - clips here come without captions.{% else %}Captions need one more install
+        on this computer: <code>pip install faster-whisper</code>{% endif %}</div>{% endif %}
       <label>Caption accuracy <select name="caption_model">
         {% for m, label in [('tiny','Fast'), ('base','Balanced'), ('small','Best (slow)')] %}
         <option value="{{ m }}" {% if db.settings.caption_model == m %}selected{% endif %}>{{ label }}</option>{% endfor %}
@@ -249,6 +250,7 @@ async function poll() {
       const st = (r.live || {})[el.dataset.who] || '';
       el.textContent = st === 'recording' ? '● LIVE · clipping' : st;
       el.className = 'lv' + (st === 'recording' ? ' on' : '');
+      if (st === "can't record") el.style.color = '#ffb020'; else el.style.color = '';
     });
     const clipCount = r.clips;
     if ((wasRunning && !r.running) || (lastClips >= 0 && clipCount > lastClips)) location.reload();

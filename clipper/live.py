@@ -63,6 +63,14 @@ def get_stream(platform, name):
             "title": info.get("description") or info.get("title") or "live"}
 
 
+def _blocked_hint(platform):
+    import os
+    if os.environ.get("HOSTED") and platform in ("tiktok", "kick", "youtube"):
+        nice = {"tiktok": "TikTok", "kick": "Kick", "youtube": "YouTube"}[platform]
+        return f"{nice} usually blocks online servers like this one - run StreamClipper on your PC to clip {nice} lives."
+    return "If this keeps happening, update the downloader: pip install -U yt-dlp."
+
+
 # ----------------------------------------------------------------------------- chat
 
 class ChatCollector:
@@ -72,6 +80,7 @@ class ChatCollector:
         self._w = defaultdict(float)
         self._lock = threading.Lock()
         self.connected = False
+        self.warned = False
 
     def add(self, msg="", weight=None):
         with self._lock:
@@ -114,9 +123,14 @@ def _twitch_chat(channel, col, stop, log):
                         elif " PRIVMSG " in text:
                             col.add(text.split(" :", 1)[-1])
         except OSError as e:
-            log(f"  [{channel}] chat reconnecting ({e})")
+            if not col.warned:
+                log(f"  [{channel}] Twitch chat unavailable ({e}) - retrying quietly, clipping from audio meanwhile")
+                col.warned = True
         col.connected = False
         stop.wait(5)
+
+
+_chat_warned = set()
 
 
 def _tiktok_chat(name, col, stop, log):
@@ -151,8 +165,12 @@ def _tiktok_chat(name, col, stop, log):
         try:
             await task
         except Exception as e:  # noqa: BLE001 - library raises many kinds
-            if not stop.is_set():
-                log(f"  [{name}] TikTok chat stopped: {e}")
+            if not stop.is_set() and name not in _chat_warned:
+                _chat_warned.add(name)
+                if "BLOCKED" in str(e).upper():
+                    log(f"  [{name}] TikTok blocked live chat for this device/server - clipping from audio only")
+                else:
+                    log(f"  [{name}] TikTok chat unavailable ({str(e)[:120]}) - clipping from audio only")
         col.connected = False
 
     try:
@@ -185,6 +203,7 @@ class LiveWatcher(threading.Thread):
         self.stop_event.set()
 
     def run(self):
+        fails = 0
         while not self.stop_event.is_set():
             self.status = "checking"
             stream = get_stream(self.platform, self.name)
@@ -193,14 +212,26 @@ class LiveWatcher(threading.Thread):
                 minutes = float(store.load()["settings"]["live_check_minutes"])
                 self.stop_event.wait(max(0.5, minutes) * 60)
                 continue
-            self.log(f"🔴 {self.who} is LIVE - recording")
+            if fails == 0:
+                self.log(f"🔴 {self.who} is LIVE - recording")
             try:
-                self._record(stream)
+                recorded, reason = self._record(stream)
             except Exception as e:  # noqa: BLE001 - keep the watcher alive
-                self.log(f"  [{self.who}] recording error: {e}")
-                self.stop_event.wait(30)
-            if not self.stop_event.is_set():
-                self.log(f"⚫ {self.who} stream ended or dropped - watching for next live")
+                recorded, reason = 0, str(e)
+            if self.stop_event.is_set():
+                break
+            if recorded < SEGMENT_SECONDS:
+                fails += 1
+                wait = min(600, 60 * 2 ** (fails - 1))
+                if fails == 1 or fails % 5 == 0:
+                    self.log(f"⚠️ {self.who}: couldn't record the live stream ({reason or 'no video received'}). "
+                             + _blocked_hint(self.platform) + f" Retrying every few minutes.")
+                self.status = "can't record"
+                self.stop_event.wait(wait)
+                continue
+            fails = 0
+            self.log(f"⚫ {self.who} stream ended after {recorded // 60} min - "
+                     f"{self.session_clips} clip(s) made. Watching for next live.")
         self.status = "stopped"
 
     # -- one live session ---------------------------------------------------
@@ -214,7 +245,10 @@ class LiveWatcher(threading.Thread):
         cmd += ["-i", stream["url"], "-map", "0:v?", "-map", "0:a?", "-c", "copy",
                 "-f", "segment", "-segment_format", "matroska", "-segment_time", str(SEGMENT_SECONDS), "-reset_timestamps", "1",
                 str(session / "seg_%05d.mkv")]
-        proc = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stderr=subprocess.PIPE)
+        errlog = open(session / "ffmpeg.log", "w+", encoding="utf-8", errors="replace")
+        proc = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=errlog)
+        self.session_clips = 0
+        next_update = 5 * 60
         self.t0 = time.time()
         chat_stop = threading.Event()
         self.chat = start_chat(self.platform, self.name, chat_stop, self.log)
@@ -232,6 +266,10 @@ class LiveWatcher(threading.Thread):
                 if seg(k + 1).exists() or (proc.poll() is not None and seg(k).exists()):
                     self._add_segment(seg(k))
                     k += 1
+                    if self.total >= next_update:
+                        self.log(f"  [{self.who}] recording… {self.total // 60} min in, "
+                                 f"{self.session_clips} clip(s) so far")
+                        next_update += 10 * 60
                     continue
                 if proc.poll() is not None:
                     break
@@ -244,10 +282,14 @@ class LiveWatcher(threading.Thread):
                     continue
                 time.sleep(2)
             self._evaluate(final=True)
+            errlog.seek(0)
+            errors = [ln.strip() for ln in errlog.read().splitlines() if ln.strip()]
+            return self.total, (errors[-1][:160] if errors else "")
         finally:
             if proc.poll() is None:
                 proc.kill()
             chat_stop.set()
+            errlog.close()
             shutil.rmtree(session, ignore_errors=True)
 
     def _add_segment(self, path):
@@ -301,6 +343,7 @@ class LiveWatcher(threading.Thread):
             self.peaks.append(abs_peak)
             self.recent.append(now)
             self.clips_made += 1
+            self.session_clips += 1
             made.append({**m, "start": buf_start + m["start"], "end": buf_start + m["end"],
                          "peak": abs_peak, "streamer": self.who, "live": True,
                          "title": f"🔴 LIVE {stamp} · {self.title}"[:150],
