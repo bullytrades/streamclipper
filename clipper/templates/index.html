@@ -50,6 +50,19 @@
   .quote { font-size:14px; margin:4px 0; color:#fff; font-style:italic }
   .rate { display:inline } .rate button { background:transparent; border:1px solid var(--line); padding:3px 9px; font-size:15px }
   .rate button.on { background:#9b5cff44; border-color:var(--accent) }
+  .who { cursor:pointer; display:flex; align-items:center; gap:6px; min-width:0 }
+  .av { width:28px; height:28px; border-radius:50%; object-fit:cover; flex:none; background:#2a2a35 }
+  .av.ph { display:inline-grid; place-items:center; font-size:13px; font-weight:700; color:var(--muted) }
+  #profile:empty { display:none }
+  .pcard { display:flex; gap:12px; margin-top:10px; padding:12px; border:1px solid var(--line); border-radius:12px; background:#101016 }
+  .pcard img, .pcard .bigph { width:64px; height:64px; border-radius:50%; object-fit:cover; flex:none; background:#2a2a35 }
+  .pcard .bigph { display:grid; place-items:center; font-size:26px; font-weight:700; color:var(--muted) }
+  .pcard .nm { font-weight:700; font-size:16px; line-height:1.2 } .pcard .vf { color:var(--accent) }
+  .pcard .sub { font-size:13px; color:var(--muted) }
+  .pcard .bio { font-size:13px; margin-top:4px; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden }
+  .pcard .lv1 { display:inline-block; background:#ff2d55; color:#fff; font-size:11px; font-weight:700; padding:1px 7px; border-radius:6px; margin-right:6px }
+  .pcard a { color:var(--accent); font-size:13px }
+  .pcard.miss { color:var(--muted); font-size:14px; align-items:center }
   .err { background:#ff5c7a22; color:var(--danger); padding:10px; border-radius:8px; margin-bottom:12px }
   .empty { color:var(--muted); padding:40px; text-align:center; border:1px dashed var(--line); border-radius:12px }
   @media (max-width:600px){
@@ -78,15 +91,19 @@
   <div class="card">
     <h2>Streamers</h2>
     <form method="post" action="/streamers">
-      <input type="text" name="streamer" placeholder="name, @name or channel URL" required>
+      <input type="text" name="streamer" id="sq" placeholder="name, @name or channel URL" required autocomplete="off">
+      <div id="profile"></div>
       <div class="row">
-        <select name="platform">{% for p in platforms %}<option>{{ p }}</option>{% endfor %}</select>
+        <select name="platform" id="sp">{% for p in platforms %}<option>{{ p }}</option>{% endfor %}</select>
         <button style="flex:1">Add streamer</button>
       </div>
     </form>
     <ul>
     {% for s in db.streamers %}
-      <li class="s"><span><span class="tag {{ s.platform }}">{{ s.platform }}</span>{{ s.name }}
+      <li class="s"><span class="who" onclick="showProfile('{{ s.platform }}', {{ s.name|tojson|forceescape }})" title="See profile">
+        {% if s.avatar %}<img class="av" src="{{ s.avatar }}" alt="" referrerpolicy="no-referrer" loading="lazy">
+        {% else %}<span class="av ph">{{ (s.display or s.name)[:1]|upper }}</span>{% endif %}
+        <span class="tag {{ s.platform }}">{{ s.platform }}</span>{{ s.display or s.name }}
         <span class="lv" data-who="{{ s.platform }}/{{ s.name }}"></span></span>
         <form method="post" action="/streamers/delete">
           <input type="hidden" name="platform" value="{{ s.platform }}"><input type="hidden" name="name" value="{{ s.name }}">
@@ -177,6 +194,50 @@
   }
   if (!fresh || !saved) localStorage.setItem(KEY, JSON.stringify(server));
 })();
+// ---------------------------------------------------------------- streamer profile cards
+const box = document.getElementById('profile'), sq = document.getElementById('sq'), sp = document.getElementById('sp');
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fmt = n => n == null ? null : n >= 1e6 ? (n/1e6).toFixed(n >= 1e7 ? 0 : 1).replace(/\.0$/,'') + 'M'
+                : n >= 1e3 ? (n/1e3).toFixed(n >= 1e4 ? 0 : 1).replace(/\.0$/,'') + 'K' : String(n);
+let lookupSeq = 0, timer;
+async function showProfile(platform, q) {
+  const seq = ++lookupSeq;
+  box.innerHTML = '<div class="pcard miss">Looking up ' + esc(q) + '…</div>';
+  let p;
+  try { p = await (await fetch('/lookup?platform=' + encodeURIComponent(platform) + '&q=' + encodeURIComponent(q))).json(); }
+  catch (e) { p = {error: 'unavailable'}; }
+  if (seq !== lookupSeq) return;                    // a newer search replaced this one
+  if (p.error === 'short' || p.error === 'bad') { box.innerHTML = ''; return; }
+  if (p.platform && sp.value !== p.platform) sp.value = p.platform;   // pasted a link from another site
+  if (p.error === 'not_found') {
+    box.innerHTML = '<div class="pcard miss"><span>No ' + esc(p.platform) + ' account called <b>' + esc(p.name) + '</b> was found. Check the spelling or pick a different platform.</span></div>';
+    return;
+  }
+  const name = p.display || p.name;
+  const pic = p.avatar ? '<img src="' + esc(p.avatar) + '" alt="" referrerpolicy="no-referrer">'
+                       : '<div class="bigph">' + esc(name.slice(0,1).toUpperCase()) + '</div>';
+  const followers = fmt(p.followers);
+  const live = p.live ? '<span class="lv1">LIVE</span>' + esc(p.live_title || 'Streaming now')
+                        + (p.viewers != null ? ' · ' + fmt(p.viewers) + ' watching' : '') + (p.game ? ' · ' + esc(p.game) : '') : '';
+  box.innerHTML = '<div class="pcard">' + pic + '<div style="min-width:0">'
+    + '<div class="nm">' + esc(name) + (p.verified ? ' <span class="vf" title="Verified">✓</span>' : '') + '</div>'
+    + '<div class="sub">' + esc(p.platform) + ' · @' + esc(p.name)
+    + (followers ? ' · <b style="color:var(--text)">' + followers + '</b> ' + esc(p.followers_label || 'followers') : '') + '</div>'
+    + (live ? '<div class="sub" style="margin-top:4px">' + live + '</div>' : '')
+    + (p.bio ? '<div class="bio">' + esc(p.bio) + '</div>' : '')
+    + (p.error ? '<div class="sub">Couldn\'t load their profile details right now.</div>' : '')
+    + '<div style="margin-top:4px"><a href="' + esc(p.url) + '" target="_blank" rel="noopener">View profile ↗</a>'
+    + (p.saved ? ' <span class="sub">· already added</span>' : '') + '</div></div></div>';
+}
+function searchSoon() {
+  clearTimeout(timer);
+  const q = sq.value.trim();
+  if (q.length < 2) { lookupSeq++; box.innerHTML = ''; return; }
+  timer = setTimeout(() => showProfile(sp.value, q), 500);
+}
+sq.addEventListener('input', searchSoon);
+sp.addEventListener('change', searchSoon);
+
 let wasRunning = false, lastClips = -1;
 async function poll() {
   try {

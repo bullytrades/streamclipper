@@ -8,7 +8,7 @@ from collections import deque
 from flask import (Flask, jsonify, redirect, render_template, request, send_from_directory, session,
                    url_for)
 
-from . import learn, pipeline, store
+from . import learn, pipeline, profiles, store
 from .captions import available as captions_available
 from .live import manager as live
 from .cut import CLIPS_DIR
@@ -97,11 +97,27 @@ def index():
 @app.post("/streamers")
 def add():
     try:
-        store.add_streamer(request.form["streamer"], request.form.get("platform"))
+        text, plat = request.form["streamer"], request.form.get("platform")
+        store.add_streamer(text, plat, profile=profiles.lookup(text, plat))
     except ValueError as e:
         return redirect(url_for("index", error=str(e)))
     live.sync()
     return redirect(url_for("index"))
+
+
+@app.get("/lookup")
+def lookup():
+    """Profile card data for the streamer being typed (or a saved one)."""
+    q = request.args.get("q", "").strip()
+    if len(q) < 2:
+        return jsonify(error="short")
+    try:
+        p = profiles.lookup(q, request.args.get("platform"))
+    except ValueError as e:
+        return jsonify(error="bad", detail=str(e))
+    p["saved"] = any(x["platform"] == p["platform"] and x["name"].lower() == p["name"].lower()
+                     for x in store.load()["streamers"])
+    return jsonify(p)
 
 
 @app.post("/streamers/delete")
@@ -164,7 +180,12 @@ def restore():
     for st in data.get("streamers", [])[:200]:
         p, name = str(st.get("platform", "")), str(st.get("name", "")).strip()[:100]
         if p in store.PLATFORMS and name and (p, name.lower()) not in have:
-            db["streamers"].append({"platform": p, "name": name})
+            entry = {"platform": p, "name": name}
+            if str(st.get("avatar", "")).startswith("https://"):
+                entry["avatar"] = str(st["avatar"])[:500]
+            if st.get("display"):
+                entry["display"] = str(st["display"])[:100]
+            db["streamers"].append(entry)
             have.add((p, name.lower()))
             n += 1
     for k, v in (data.get("settings") or {}).items():

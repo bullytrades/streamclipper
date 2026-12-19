@@ -69,7 +69,9 @@ With StreamClipper running on your PC and your phone on the same Wi-Fi:
 python -m clipper web     # or: python -m clipper app   (opens in its own window)
 ```
 Open http://localhost:5000, then:
-- **Add streamers**: type a name and pick a platform, or paste a channel URL.
+- **Add streamers**: type a name and pick a platform, or paste a channel URL. A profile card pops up as you type
+  (picture, name, followers, bio, and whether they're live) so you know it's the right person.
+  Tap a saved streamer to see their card again.
 - **🔴 Watch & clip LIVE streams**: keeps checking every streamer. When one goes live it records the stream
   and drops clips into the dashboard *during* the stream. Each streamer shows `● LIVE · clipping` or `offline`.
 - **Scan videos**: grabs each streamer's latest videos and clips them (already-clipped videos are skipped).

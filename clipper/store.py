@@ -65,14 +65,17 @@ def parse_streamer(text, platform=None):
     return platform, t.lstrip("@")
 
 
-def add_streamer(text, platform=None):
+def add_streamer(text, platform=None, profile=None):
     platform, name = parse_streamer(text, platform)
     if not name:
         raise ValueError("Empty streamer name")
     db = load()
     if any(s["platform"] == platform and s["name"].lower() == name.lower() for s in db["streamers"]):
         raise ValueError(f"{platform}/{name} is already added")
-    db["streamers"].append({"platform": platform, "name": name})
+    entry = {"platform": platform, "name": name}
+    if profile and profile.get("found"):
+        entry.update({k: profile[k] for k in ("display", "avatar") if profile.get(k)})
+    db["streamers"].append(entry)
     save(db)
     return platform, name
 
