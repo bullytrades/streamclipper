@@ -147,6 +147,21 @@
     </form>
   </div>
 
+  <div class="card settings">
+    <h2>YouTube cookies</h2>
+    {% if cookies %}
+      <div class="hint">🍪 Cookies added{% if secret_cookies %} (from Render Secret File){% endif %} - YouTube should work.</div>
+      {% if not secret_cookies %}<form method="post" action="/cookies" class="row">
+        <input type="hidden" name="remove" value="1"><button class="ghost" style="flex:1">Remove cookies</button></form>{% endif %}
+    {% else %}
+      <div class="hint">Only needed if YouTube says "confirm you're not a bot". Upload a <b>cookies.txt</b> exported
+        from a browser signed into YouTube (use a spare Google account) - steps in the README.</div>
+      <form method="post" action="/cookies" enctype="multipart/form-data" class="row">
+        <input type="file" name="cookies" accept=".txt" required style="flex:1;min-width:0">
+        <button class="ghost">Upload</button></form>
+    {% endif %}
+  </div>
+
   <div class="card"><h2>Activity <span id="busy"></span></h2><div id="log"></div></div>
 </aside>
 

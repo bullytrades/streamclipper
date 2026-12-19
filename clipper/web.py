@@ -8,7 +8,7 @@ from collections import deque
 from flask import (Flask, jsonify, redirect, render_template, request, send_from_directory, session,
                    url_for)
 
-from . import learn, pipeline, profiles, store
+from . import fetch, learn, pipeline, profiles, store
 from .captions import available as captions_available
 from .live import manager as live
 from .cut import CLIPS_DIR
@@ -75,7 +75,7 @@ def _run(fn, *a, **kw):
         try:
             fn(*a, log=_log, **kw)
         except Exception as e:
-            _log(f"❌ {e}")
+            _log(f"❌ {fetch.explain(e)}")
         finally:
             JOB["running"] = False
     threading.Thread(target=work, daemon=True).start()
@@ -90,7 +90,8 @@ def index():
                    reverse=True)
     return render_template("index.html", db=db, clips=clips, platforms=store.PLATFORMS, live_running=live.running, sort=sort,
                            hosted=HOSTED, has_password=bool(PASSWORD), fresh=store.is_fresh(),
-                           captions_ok=captions_available(),
+                           captions_ok=captions_available(), cookies=fetch.cookies_path(),
+                           secret_cookies=fetch.cookies_path() == fetch.SECRET_COOKIES,
                            error=request.args.get("error"))
 
 
@@ -151,6 +152,24 @@ def clip_url():
     url = request.form["url"].strip()
     if url:
         _run(pipeline.process_video, url)
+    return redirect(url_for("index"))
+
+
+@app.post("/cookies")
+def upload_cookies():
+    """Save a cookies.txt so YouTube stops asking this server to prove it's not a bot."""
+    f = request.files.get("cookies")
+    if request.form.get("remove"):
+        fetch.COOKIES_FILE.unlink(missing_ok=True)
+        _log("YouTube cookies removed")
+        return redirect(url_for("index"))
+    data = f.read(2_000_000) if f else b""
+    text = data.decode("utf-8", "ignore")
+    if "youtube.com" not in text or "\t" not in text:
+        return redirect(url_for("index", error="That doesn't look like a YouTube cookies.txt file (see README)."))
+    fetch.COOKIES_FILE.parent.mkdir(parents=True, exist_ok=True)
+    fetch.COOKIES_FILE.write_text(text, encoding="utf-8")
+    _log("🍪 YouTube cookies saved")
     return redirect(url_for("index"))
 
 

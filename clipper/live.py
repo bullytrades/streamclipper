@@ -50,8 +50,9 @@ class _Quiet:
 
 def get_stream(platform, name):
     """Return {'url','headers','title'} if the streamer is live right now, else None."""
-    opts = {"quiet": True, "no_warnings": True, "format": "best", "noplaylist": True,
-            "logger": _Quiet()}  # offline streamers raise errors; don't spam the console
+    from .fetch import base_opts
+    opts = base_opts(format="best", noplaylist=True,
+                     logger=_Quiet())  # offline streamers raise errors; don't spam the console
     try:
         with yt_dlp.YoutubeDL(opts) as ydl:
             info = ydl.extract_info(live_url(platform, name), download=False)

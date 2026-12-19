@@ -58,7 +58,7 @@ def scan_all(log=print):
         try:
             vids = fetch.latest_videos(st["platform"], st["name"], int(db["settings"]["videos_per_scan"]))
         except Exception as e:
-            log(f"  could not list videos: {e}")
+            log(f"  could not list videos: {fetch.explain(e)}")
             continue
         processed = set(store.load()["processed"])
         for v in vids:
@@ -69,6 +69,6 @@ def scan_all(log=print):
             try:
                 total += process_video(v["url"], streamer=who, title=v["title"], log=log)
             except Exception as e:
-                log(f"  failed: {e}")
+                log(f"  failed: {fetch.explain(e)}")
     log(f"Done — {len(total)} new clip(s).")
     return total

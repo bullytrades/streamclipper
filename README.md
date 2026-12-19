@@ -99,6 +99,19 @@ python -m clipper set live_clips_per_hour 10
 python -m clipper set live_check_minutes 1
 ```
 
+## YouTube says "confirm you're not a bot"
+YouTube does this to servers (like Render) and sometimes to busy home connections. Fix it with cookies:
+1. Use a **spare Google account** (YouTube can flag accounts used this way), sign into youtube.com in Chrome or Edge.
+2. Install the browser extension **"Get cookies.txt LOCALLY"**, open youtube.com, click the extension, then **Export**.
+3. In StreamClipper, under **YouTube cookies**, choose that file and click **Upload**.
+
+On Render the upload is wiped when the server restarts. To keep it, add it in Render instead:
+your service, then **Environment**, then **Secret Files**, then **Add**. Set the filename to `youtube_cookies.txt`, paste the file's contents,
+and click **Save**. StreamClipper picks it up automatically.
+
+YouTube also needs a small JavaScript engine called **deno**. It's in `requirements.txt`, so `pip install -r requirements.txt`
+(or the Windows installer) sets it up for you.
+
 ## Live mode details
 - Records in 30-second pieces and only keeps the last ~4 minutes on disk, so a 10-hour stream doesn't fill your drive.
 - Each new piece is checked as soon as it's recorded, so a clip appears about 30–60 seconds after the moment.
