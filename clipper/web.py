@@ -198,6 +198,44 @@ def clip_post_text():
     return jsonify(posting.post_text(clip, db["settings"], db["streamers"], int(variant) if variant.isdigit() else 0))
 
 
+VERTICAL_BUSY = set()
+
+
+@app.post("/clips/vertical")
+def make_vertical():
+    """Make the 9:16 (Shorts / TikTok) version of an existing clip in the background."""
+    target = request.form.get("file", "")
+    db = store.load()
+    clip = next((c for c in db["clips"] if target in c["files"] and not c.get("long")), None)
+    if not clip:
+        return jsonify(ok=False, error="Clip not found"), 404
+    if any("vertical" in f for f in clip["files"]):
+        return jsonify(ok=True, done=True)
+    plain = clip["files"][0]
+    if plain in VERTICAL_BUSY:
+        return jsonify(ok=True, done=False)
+    VERTICAL_BUSY.add(plain)
+
+    def work():
+        from .cut import _render
+        try:
+            src = CLIPS_DIR / plain
+            out = _render(src, src.with_name(f"{src.stem}_vertical.mp4"), vertical=True)
+            with store._lock:
+                d = store.load()
+                for c in d["clips"]:
+                    if c["files"] and c["files"][0] == plain and out.name not in c["files"]:
+                        c["files"].append(out.name)
+                store.save(d)
+            _log(f"📱 made the Shorts/TikTok version of {plain}")
+        except Exception as e:  # noqa: BLE001
+            _log(f"❌ could not make the vertical version: {e}")
+        finally:
+            VERTICAL_BUSY.discard(plain)
+    threading.Thread(target=work, daemon=True).start()
+    return jsonify(ok=True, done=False)
+
+
 @app.post("/clips/posted")
 def clip_posted():
     """Remember where a clip was posted so the dashboard can show it."""

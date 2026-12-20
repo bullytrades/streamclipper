@@ -47,6 +47,8 @@
   .clip .t { font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
   .longform label { display:flex; justify-content:space-between; align-items:center; gap:8px; margin:6px 0 }
   .longform label.chk { justify-content:flex-start; font-size:14px }
+  .warn { background:#3a2a05; border:1px solid #8a6a10; border-radius:10px; padding:10px; font-size:13px; margin:10px 0; line-height:1.4 }
+  .warn .big { margin-top:8px }
   .clip .src { font-size:12px; color:var(--muted); white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
   .clip a { color:var(--accent); font-size:13px; margin-right:10px }
   button.live { background:#ff2d55 } button.stop { background:#3a3a46 }
@@ -250,6 +252,10 @@
     <label class="f">Description (YouTube)</label><textarea id="pmDesc"></textarea>
     <label class="f">Tags (YouTube "Show more" → Tags)</label><textarea id="pmTags" style="min-height:60px"></textarea>
     <label class="f">Caption (TikTok)</label><textarea id="pmCap" style="min-height:70px"></textarea>
+    <div id="pmWide" class="warn" style="display:none">
+      ⚠️ This clip is <b>wide</b>, so YouTube will post it as a normal video, <b>not a Short</b>.
+      <button class="big" id="pmVert" onclick="makeVertical()">📱 Make it a Short (vertical)</button>
+    </div>
     <button class="big" id="pmShare" onclick="shareClip()">Share video to YouTube / TikTok…</button>
     <div class="grid2">
       <button onclick="copyText('pmTitle','Title copied')">Copy title</button>
@@ -328,10 +334,24 @@ async function openPost(file) {
       ? '<b>On your phone:</b> tap <b>Share</b>, pick <b>YouTube</b> or <b>TikTok</b>, then paste - the caption is copied for you.'
       : '<b>On a computer:</b> download the video, copy the text, then open YouTube or TikTok upload.')
     + (p.long ? '<br>🎬 Long video: upload it on YouTube as a normal video (not a Short). The chapters in the description show up on the timeline.'
-       : p.vertical ? '' : '<br>Tip: turn on <b>Also make vertical (TikTok)</b> in Settings for Shorts/TikTok-shaped clips.');
+       : p.vertical ? '' : '<br>Tip: turn on <b>Also make vertical (TikTok)</b> in Settings so new clips are Shorts straight away.');
+  pmWide.style.display = (!p.vertical && !p.long) ? '' : 'none';
+  pmVert.disabled = false; pmVert.textContent = '📱 Make it a Short (vertical)';
   document.getElementById('postModal').classList.add('open');
   // fetch the video now, so tapping Share opens the share sheet straight away
   if (canShare) fetch(pmVideo.src).then(x => x.blob()).then(b => { if (PM && PM.file === file) PM.blob = b; }).catch(() => {});
+}
+async function makeVertical() {
+  if (!PM) return; const file = PM.file;
+  pmVert.disabled = true; pmVert.textContent = '⏳ Making the vertical version… (about a minute)';
+  await fetch('/clips/vertical', {method: 'POST', body: new URLSearchParams({file})});
+  for (let i = 0; i < 90; i++) {
+    await new Promise(r => setTimeout(r, 3000));
+    if (!PM || PM.file !== file) return;
+    const p = await getWording(file, PM.v || 0);
+    if (p && p.vertical) { await openPost(file); toast('Vertical version ready ✓'); return; }
+  }
+  pmVert.textContent = 'Still working - check Activity, then open 📤 Post again';
 }
 function closePost() { document.getElementById('postModal').classList.remove('open'); pmVideo.pause(); PM = null; }
 async function shareClip() {

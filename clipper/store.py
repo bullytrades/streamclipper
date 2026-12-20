@@ -14,7 +14,7 @@ DEFAULT_SETTINGS = {
     "clip_before": 12,          # seconds of lead-in before the peak
     "clip_after": 18,           # seconds kept after the peak
     "videos_per_scan": 2,       # latest N videos checked per streamer
-    "vertical": False,          # also export 9:16 versions for TikTok/Shorts
+    "vertical": True,           # also export 9:16 versions for TikTok/Shorts (needed to post as a Short)
     "sensitivity": 2.0,         # z-score threshold; lower = more clips
     "captions": True,           # burn TikTok-style captions in + quote titles (needs faster-whisper)
     "caption_model": "base",    # whisper size: tiny / base / small (bigger = better but slower)
