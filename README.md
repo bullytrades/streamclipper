@@ -95,6 +95,15 @@ streamer) and a TikTok caption for you, using your channel name and hashtags fro
 (YouTube and TikTok only let unreviewed apps upload *private* videos through their API, so StreamClipper
 hands the clip to the real apps instead - that way your posts are public right away.)
 
+## Short clips and long videos
+
+- **Clip length** (Settings): *Short (~30s)* for Shorts/TikTok, *Medium (~1 min)* or *Long (~2-3 min)*.
+  Clips still grow a bit longer when the moment keeps going, and always cut on a pause.
+- **🎬 Make a long video**: pick how many clips (5-30), best or newest, all streamers or one, and it
+  joins them into one YouTube video. Tap **📤 Post** on it for a title, a description with
+  **chapters** (timestamps for every clip) and credit to every streamer, plus tags.
+  Clips used in a long video get a "🎬 used" mark so the next one has fresh clips.
+
 ## Or use the command line
 ```
 python -m clipper add xqc -p twitch

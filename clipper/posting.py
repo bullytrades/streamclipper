@@ -9,6 +9,7 @@ Every clip gets its own wording, and `variant` gives a fresh one ("🎲 New titl
 import hashlib
 import re
 
+from . import store
 from .profiles import profile_url
 
 TITLE_MAX = 100       # YouTube's limit
@@ -142,7 +143,7 @@ def make_title(clip, display, vertical, settings=None, variant=0):
     base = _pick(options, clip, variant)
     if game and game.lower() not in base.lower():
         base = _add_game(base, game)
-    if vertical:
+    if vertical and (clip.get("end", 0) - clip.get("start", 0)) <= 180:  # Shorts can be up to 3 minutes
         base += " #shorts"
     return _trim(base, TITLE_MAX)
 
@@ -170,7 +171,74 @@ def _summary(clip, who, game):
     return ""
 
 
+def _clock(sec):
+    sec = int(sec)
+    return f"{sec // 3600}:{sec % 3600 // 60:02d}:{sec % 60:02d}" if sec >= 3600 else f"{sec // 60}:{sec % 60:02d}"
+
+
+LONG_TITLES = [
+    "{n} FUNNIEST {game} Moments 😂{by}",
+    "Best {game} Moments of the Week 🔥{by}",
+    "{game} Moments That Made Me Cry Laughing 😭{by}",
+    "The CRAZIEST {game} Clips You'll Ever See 🤯{by}",
+    "{n} Times {game} Streamers Lost It 💀",
+]
+
+
+def long_text(video, settings, streamers, variant=0):
+    """Title + description with chapters for a long video made from several clips."""
+    parts = video.get("parts") or []
+    db_clips = {c["files"][0]: c for c in store.load()["clips"] if c.get("files")}
+    names, credits = [], []
+    for part in parts:
+        plat, name, display = _who({"streamer": part.get("streamer")}, streamers)
+        if name and (plat, name) not in [(c[0], c[1]) for c in credits]:
+            credits.append((plat, name, display))
+    names = [c[2] for c in credits]
+    games = [find_game(db_clips.get(p["file"], {}), settings) for p in parts]
+    games = [g for g in games if g]
+    game = max(set(games), key=games.count) if games else "Roblox"
+    if game != "Roblox" and games.count(game) < len(parts):  # only name a game if every clip is from it
+        game = "Roblox"
+    by = f" ft. {', '.join(names[:2])}" if 1 <= len(names) <= 2 else ""
+    title = _pick(LONG_TITLES, video, variant).format(n=len(parts), game=game, by=by)
+    title = _trim(title, TITLE_MAX)
+    channel = (settings.get("channel_name") or "").strip()
+    tags = [t for t in (settings.get("hashtags") or "").split() if t.startswith("#") and t.lower() != "#shorts"]
+    tags = list(dict.fromkeys(tags + [_tag(n) for _, n, _ in credits][:5] + ([_tag(game)] if game != "Roblox" else [])
+                              + ["#compilation", "#funnymoments"]))
+
+    lines = [f"The funniest {game} moments{' from ' + ', '.join(names[:3]) if names else ''} in one video 😂",
+             "Which clip was your favourite? Tell me in the comments! 👇", "", "⏱️ Chapters"]
+    for i, part in enumerate(parts, 1):
+        chapter = re.sub(r"\s*#shorts", "", part.get("title") or f"Clip {i}")
+        lines.append(f"{_clock(part['at'])} {chapter}")
+    lines.append("")
+    if credits:
+        lines.append("🎥 All credit to the streamers - go follow them!")
+        for plat, name, display in credits:
+            lines.append(f"• {display}: {profile_url(plat, name)}")
+        lines.append("")
+    if channel:
+        lines.append(f"🔔 Subscribe to {channel} for the funniest Roblox clips every day!")
+    lines.append("👍 Like if you laughed at least once & comment who we should clip next!")
+    keywords = [f"{game} funny moments", f"{game} compilation"]
+    keywords += ["roblox funny moments", "roblox compilation"] if game != "Roblox" else []
+    keywords += [f"{n} funny moments" for n in names[:3]]
+    lines += ["", "Search: " + ", ".join(dict.fromkeys(keywords)),
+              "", "All clips belong to their original creators.", "", " ".join(tags)]
+    tag_words = list(dict.fromkeys(k.lower() for k in keywords + [game, "roblox", "funny moments", "compilation"]
+                                   + names + ([channel] if channel else [])))
+    return {"title": title, "description": "\n".join(lines).strip(),
+            "caption": _trim(f"{title} {' '.join(tags)} #fyp", TIKTOK_MAX),
+            "tags": ", ".join(tag_words)[:480],
+            "file": video["files"][0], "vertical": False, "long": True, "posted": video.get("posted") or [],
+            "mood": "long", "game": game}
+
+
 def post_text(clip, settings, streamers, variant=0):
+    if clip.get("long"):
+        return long_text(clip, settings, streamers, variant)
     plat, name, display = _who(clip, streamers)
     who = display or "this streamer"
     files = clip.get("files") or []
@@ -218,6 +286,8 @@ def post_text(clip, settings, streamers, variant=0):
     caption = f"{title.replace(' #shorts', '')} {tiktok_tags}".strip()
     if name:
         caption += f"\n🎥 {display} on {PLATFORM_NAMES.get(plat, plat)}"
+    tag_words = keywords + [t.lstrip("#") for t in tags if t.lower() != "#shorts"] + ([channel.lower()] if channel else [])
+    tag_words = list(dict.fromkeys(w.lower() for w in tag_words))
     return {"title": title, "description": description, "caption": _trim(caption, TIKTOK_MAX),
-            "file": file, "vertical": bool(vertical_file), "posted": clip.get("posted") or [],
+            "tags": ", ".join(tag_words)[:480], "file": file, "vertical": bool(vertical_file), "posted": clip.get("posted") or [],
             "mood": mood, "game": game}

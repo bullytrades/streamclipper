@@ -12,7 +12,7 @@ MIN_RATINGS = 3  # of each kind before sensitivity moves
 
 
 def retune(db):
-    clips = db["clips"]
+    clips = [c for c in db["clips"] if not c.get("long")]  # long videos are made of clips, not detected
     liked = [c for c in clips if c.get("rating") == 1]
     disliked = [c for c in clips if c.get("rating") == -1]
     s = db["settings"]

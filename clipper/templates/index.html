@@ -45,6 +45,8 @@
   .clip video { width:100%; border-radius:8px; background:#000; aspect-ratio:16/9 }
   .clip .meta { font-size:13px; color:var(--muted); margin:6px 0 }
   .clip .t { font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
+  .longform label { display:flex; justify-content:space-between; align-items:center; gap:8px; margin:6px 0 }
+  .longform label.chk { justify-content:flex-start; font-size:14px }
   .clip .src { font-size:12px; color:var(--muted); white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
   .clip a { color:var(--accent); font-size:13px; margin-right:10px }
   button.live { background:#ff2d55 } button.stop { background:#3a3a46 }
@@ -145,10 +147,26 @@
     </form>
   </div>
 
+  <div class="card">
+    <h2>🎬 Make a long video</h2>
+    <p style="margin-top:0;font-size:13px;color:var(--muted)">Joins your best clips into one YouTube video, with chapters and credits written for you.</p>
+    <form method="post" action="/long" class="longform">
+      <label>How many clips <select name="count">{% for n in [5, 8, 10, 15, 20, 30] %}<option {{ 'selected' if n == 10 }}>{{ n }}</option>{% endfor %}</select></label>
+      <label>Pick <select name="order"><option value="best">Best clips</option><option value="new">Newest clips</option></select></label>
+      <label>From <select name="streamer"><option value="">All streamers</option>
+        {% for st in db.streamers %}<option value="{{ st.platform }}/{{ st.name }}">{{ st.display or st.name }} ({{ st.platform }})</option>{% endfor %}</select></label>
+      <label class="chk"><input type="checkbox" name="skip_posted" checked> Skip clips already posted or used</label>
+      <div class="row"><button style="flex:1">🎬 Make long video</button></div>
+    </form>
+  </div>
+
   <div class="card settings">
     <h2>Settings</h2>
     <form method="post" action="/settings">
       <label>Clips per video <input type="number" name="clips_per_video" min="1" value="{{ db.settings.clips_per_video }}"></label>
+      <label>Clip length <select id="clipLen" onchange="setLen(this.value)">
+        <option value="12,18">Short (~30s) - Shorts / TikTok</option><option value="20,40">Medium (~1 min)</option>
+        <option value="45,90">Long (~2-3 min)</option><option value="">Custom</option></select></label>
       <label>Seconds before peak <input type="number" name="clip_before" min="1" value="{{ db.settings.clip_before }}"></label>
       <label>Seconds after peak <input type="number" name="clip_after" min="1" value="{{ db.settings.clip_after }}"></label>
       <label>Videos per streamer <input type="number" name="videos_per_scan" min="1" value="{{ db.settings.videos_per_scan }}"></label>
@@ -201,8 +219,9 @@
       <video src="/clips/{{ c.files[0] }}" controls preload="metadata"></video>
       {% if c.quote %}<div class="quote">{{ c.quote }}</div>{% endif %}
       <div class="t" title="{{ post_titles.get(c.files[0], c.title) }}">{{ post_titles.get(c.files[0], c.title)|replace(' #shorts', '') }}</div>
-      <div class="src" title="{{ c.title }}">from: {{ c.title }}</div>
-      <div class="meta">{% if c.live %}<b style="color:#ff2d55">LIVE</b> · {% endif %}{{ c.streamer }} · {{ c.start }}s–{{ c.end }}s · {{ c.reason }} · score {{ c.score }}</div>
+      {% if not c.long %}<div class="src" title="{{ c.title }}">from: {{ c.title }}</div>{% endif %}
+      {% if c.long %}<div class="meta"><b style="color:var(--accent)">🎬 LONG VIDEO</b> · {{ c.parts|length }} clips · {{ c.end // 60 }}:{{ '%02d' % (c.end % 60) }}</div>
+      {% else %}<div class="meta">{% if c.live %}<b style="color:#ff2d55">LIVE</b> · {% endif %}{{ c.streamer }} · {{ c.start }}s–{{ c.end }}s · {{ c.reason }} · score {{ c.score }}{% if c.in_long %} · 🎬 used{% endif %}</div>{% endif %}
       {% for f in c.files %}<a href="/clips/{{ f }}" download>⬇ {{ 'vertical' if 'vertical' in f else 'download' }}</a>{% endfor %}
       <a href="{{ c.source }}" target="_blank">source</a>
       <button class="postbtn" onclick="openPost({{ c.files[0]|tojson|forceescape }})">📤 Post</button>
@@ -227,12 +246,14 @@
     <video id="pmVideo" controls playsinline preload="metadata"></video>
     <label class="f">Title <button type="button" class="ghost" id="pmNew" onclick="newWording()" style="float:right;font-size:13px;padding:4px 10px">🎲 New title</button></label><input id="pmTitle" maxlength="100">
     <label class="f">Description (YouTube)</label><textarea id="pmDesc"></textarea>
+    <label class="f">Tags (YouTube "Show more" → Tags)</label><textarea id="pmTags" style="min-height:60px"></textarea>
     <label class="f">Caption (TikTok)</label><textarea id="pmCap" style="min-height:70px"></textarea>
     <button class="big" id="pmShare" onclick="shareClip()">Share video to YouTube / TikTok…</button>
     <div class="grid2">
       <button onclick="copyText('pmTitle','Title copied')">Copy title</button>
       <button onclick="copyText('pmDesc','Description copied')">Copy description</button>
       <button onclick="copyText('pmCap','TikTok caption copied')">Copy TikTok caption</button>
+      <button onclick="copyText('pmTags','Tags copied')">Copy tags</button>
       <a id="pmDl" download>⬇ Download video</a>
       <a href="https://www.youtube.com/upload" target="_blank" rel="noopener" onclick="markPosted('youtube')">Open YouTube upload ↗</a>
       <a href="https://www.tiktok.com/upload" target="_blank" rel="noopener" onclick="markPosted('tiktok')">Open TikTok upload ↗</a>
@@ -254,10 +275,19 @@ async function copyRaw(text) {
   ta.select(); let ok = false; try { ok = document.execCommand('copy'); } catch (e) {} ta.remove(); return ok;
 }
 async function copyText(id, msg) { if (await copyRaw(document.getElementById(id).value)) toast(msg + ' ✓'); }
+function setLen(v) {
+  if (!v) return; const [b, a] = v.split(',');
+  document.querySelector('[name=clip_before]').value = b; document.querySelector('[name=clip_after]').value = a;
+}
+(function () {  // show which clip length the saved numbers match
+  const sel = document.getElementById('clipLen'); if (!sel) return;
+  const cur = document.querySelector('[name=clip_before]').value + ',' + document.querySelector('[name=clip_after]').value;
+  sel.value = [...sel.options].some(o => o.value === cur) ? cur : '';
+})();
 async function getWording(file, v) {
   const r = await fetch('/clips/post?file=' + encodeURIComponent(file) + '&v=' + v); return r.ok ? r.json() : null;
 }
-function fillWording(p) { pmTitle.value = p.title; pmDesc.value = p.description; pmCap.value = p.caption; }
+function fillWording(p) { pmTitle.value = p.title; pmDesc.value = p.description; pmCap.value = p.caption; pmTags.value = p.tags || ''; }
 async function newWording() {
   if (!PM) return; PM.v = (PM.v || 0) + 1;
   const p = await getWording(PM.file, PM.v); if (p) { fillWording(p); toast('New title ✓'); }
@@ -271,7 +301,8 @@ async function openPost(file) {
   pmNote.innerHTML = (canShare
       ? '<b>On your phone:</b> tap <b>Share</b>, pick <b>YouTube</b> or <b>TikTok</b>, then paste - the caption is copied for you.'
       : '<b>On a computer:</b> download the video, copy the text, then open YouTube or TikTok upload.')
-    + (p.vertical ? '' : '<br>Tip: turn on <b>Also make vertical (TikTok)</b> in Settings for Shorts/TikTok-shaped clips.');
+    + (p.long ? '<br>🎬 Long video: upload it on YouTube as a normal video (not a Short). The chapters in the description show up on the timeline.'
+       : p.vertical ? '' : '<br>Tip: turn on <b>Also make vertical (TikTok)</b> in Settings for Shorts/TikTok-shaped clips.');
   document.getElementById('postModal').classList.add('open');
   // fetch the video now, so tapping Share opens the share sheet straight away
   if (canShare) fetch(pmVideo.src).then(x => x.blob()).then(b => { if (PM && PM.file === file) PM.blob = b; }).catch(() => {});

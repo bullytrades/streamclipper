@@ -124,12 +124,12 @@ def _quietest(loud, a, b):
     return a if b <= a else a + int(np.argmin(loud[a:b + 1]))
 
 
-def _smart_edges(p, start, end, score, loud, sensitivity):
+def _smart_edges(p, start, end, score, loud, sensitivity, max_len=MAX_CLIP):
     """Grow the clip while the moment is still going, then cut on pauses (not mid-word)."""
     n = len(score)
     keep_going = sensitivity * 0.6
     t = end
-    while t < min(n, p + MAX_CLIP - (p - start)) and score[min(t, n - 1)] >= keep_going:
+    while t < min(n, p + max_len - (p - start)) and score[min(t, n - 1)] >= keep_going:
         t += 1
     end = min(n, t + 3) if t > end else end
     if loud is not None and len(loud) == n:
@@ -144,6 +144,7 @@ def pick_moments(score, audio_z, chat_z, count, before, after, sensitivity,
     n = len(score)
     hi = n if hi is None else min(hi, n)
     clip_len = before + after
+    max_len = max(MAX_CLIP, 2 * clip_len)  # longer clip settings may also grow longer
     picked = []
     for i in np.argsort(score)[::-1]:
         if score[i] < sensitivity or len(picked) >= count:
@@ -158,7 +159,7 @@ def pick_moments(score, audio_z, chat_z, count, before, after, sensitivity,
             reasons.append("loud reaction")
         if chat_z is not None and chat_z[p] >= sensitivity * 0.7:
             reasons.append("chat went crazy")
-        start, end = _smart_edges(p, max(0, p - before), min(n, p + after), score, loud, sensitivity)
+        start, end = _smart_edges(p, max(0, p - before), min(n, p + after), score, loud, sensitivity, max_len)
         if out and start < out[-1]["end"]:  # never overlap the previous clip: split the gap
             mid = (out[-1]["peak"] + p) // 2
             out[-1]["end"] = min(out[-1]["end"], mid)

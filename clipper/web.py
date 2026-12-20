@@ -8,7 +8,7 @@ from collections import deque
 from flask import (Flask, jsonify, redirect, render_template, request, send_from_directory, session,
                    url_for)
 
-from . import fetch, learn, pipeline, posting, profiles, store
+from . import fetch, learn, longvideo, pipeline, posting, profiles, store
 from .captions import available as captions_available
 from .live import manager as live
 from .cut import CLIPS_DIR
@@ -154,6 +154,18 @@ def clip_url():
     url = request.form["url"].strip()
     if url:
         _run(pipeline.process_video, url)
+    return redirect(url_for("index"))
+
+
+@app.post("/long")
+def long_video():
+    """Stitch the best clips into one long YouTube video."""
+    try:
+        count = max(2, min(40, int(request.form.get("count", 10))))
+    except ValueError:
+        count = 10
+    _run(longvideo.make_long_video, count=count, order=request.form.get("order", "best"),
+         streamer=request.form.get("streamer", ""), skip_posted="skip_posted" in request.form)
     return redirect(url_for("index"))
 
 
