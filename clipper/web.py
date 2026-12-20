@@ -2,6 +2,8 @@
 import hashlib
 import hmac
 import os
+import re
+import time
 import threading
 from collections import deque
 
@@ -154,6 +156,26 @@ def clip_url():
     url = request.form["url"].strip()
     if url:
         _run(pipeline.process_video, url)
+    return redirect(url_for("index"))
+
+
+@app.post("/upload")
+def upload_video():
+    """Clip a video file sent from a phone (camera roll / screen recording) or a PC."""
+    f = request.files.get("video")
+    if not f or not f.filename:
+        return redirect(url_for("index", error="Pick a video first"))
+    if JOB["running"]:
+        return redirect(url_for("index", error="Wait for the current job to finish, then upload again"))
+    name = re.sub(r"[^A-Za-z0-9._-]+", "_", f.filename)[-80:] or "video.mp4"
+    title = re.sub(r"\.[A-Za-z0-9]+$", "", f.filename).replace("_", " ").strip() or "Uploaded video"
+    dest = fetch.DOWNLOAD_DIR / f"upload_{int(time.time())}_{name}"
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    f.save(dest)
+    _log(f"📤 got your video ({dest.stat().st_size // 1_000_000} MB)")
+    streamer = request.form.get("streamer", "")
+    if not _run(pipeline.process_video, str(dest), streamer=streamer or "manual", title=title):
+        dest.unlink(missing_ok=True)
     return redirect(url_for("index"))
 
 

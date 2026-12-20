@@ -15,7 +15,12 @@ def process_video(url, streamer="manual", title=None, settings=None, keep_downlo
     db = store.load()
     s = {**db["settings"], **(settings or {})}
     log(f"▶ {title or url}")
-    video, chat, info = fetch.download(url, log=log)
+    upload = Path(url) if not re.match(r"https?://", url) else None
+    if upload is not None:  # a video file uploaded from a phone / picked on the PC
+        video, chat, info = upload, None, {}
+        url = ""
+    else:
+        video, chat, info = fetch.download(url, log=log)
     title = title or info.get("title") or url
     log(f"  analysing {'audio + chat' if chat else 'audio'}…")
     moments = detect.find_highlights(video, chat, count=int(s["clips_per_video"]),
@@ -39,7 +44,7 @@ def process_video(url, streamer="manual", title=None, settings=None, keep_downlo
     if save_id:
         db["processed"].append(f"{info.get('extractor_key', '').lower()}:{save_id}")
     store.save(db)
-    if not keep_download:
+    if not keep_download or upload is not None:
         Path(video).unlink(missing_ok=True)
         if chat:
             Path(chat).unlink(missing_ok=True)

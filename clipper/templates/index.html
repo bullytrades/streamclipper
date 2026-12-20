@@ -49,6 +49,8 @@
   .longform label.chk { justify-content:flex-start; font-size:14px }
   .warn { background:#3a2a05; border:1px solid #8a6a10; border-radius:10px; padding:10px; font-size:13px; margin:10px 0; line-height:1.4 }
   .warn .big { margin-top:8px }
+  .upform { margin-top:12px } .upform > * { margin-top:8px; width:100%; box-sizing:border-box }
+  .upform .or { font-size:13px; color:var(--muted); text-align:center }
   .clip .src { font-size:12px; color:var(--muted); white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
   .clip a { color:var(--accent); font-size:13px; margin-right:10px }
   button.live { background:#ff2d55 } button.stop { background:#3a3a46 }
@@ -148,6 +150,13 @@
     <form method="post" action="/clip">
       <input type="url" name="url" placeholder="Twitch / YouTube / TikTok / Kick URL" required>
       <div class="row"><button style="flex:1">✂️ Clip it</button></div>
+    </form>
+    <form method="post" action="/upload" enctype="multipart/form-data" class="upform" onsubmit="upGo(this)">
+      <div class="or">or upload a video from your phone / PC</div>
+      <input type="file" name="video" accept="video/*" required>
+      <select name="streamer"><option value="">Whose video is it? (for the credit)</option>
+        {% for st in db.streamers %}<option value="{{ st.platform }}/{{ st.name }}">{{ st.display or st.name }} ({{ st.platform }})</option>{% endfor %}</select>
+      <div class="row"><button style="flex:1">📤 Upload &amp; clip it</button></div>
     </form>
   </div>
 
@@ -307,6 +316,9 @@ async function doUpdate() {
   alert('StreamClipper updated - please open it again from your desktop icon.');
 }
 {% endif %}
+function upGo(form) {
+  const b = form.querySelector('button'); b.disabled = true; b.textContent = '⏳ Uploading… keep this page open';
+}
 function setLen(v) {
   if (!v) return; const [b, a] = v.split(',');
   document.querySelector('[name=clip_before]').value = b; document.querySelector('[name=clip_after]').value = a;
