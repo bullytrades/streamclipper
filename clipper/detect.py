@@ -139,7 +139,7 @@ def _smart_edges(p, start, end, score, loud, sensitivity, max_len=MAX_CLIP):
 
 
 def pick_moments(score, audio_z, chat_z, count, before, after, sensitivity,
-                 lo=0, hi=None, taken=(), loud=None):
+                 lo=0, hi=None, taken=(), loud=None, end_limit=None):
     """Top non-overlapping peaks whose position is in [lo, hi), away from already `taken` peaks."""
     n = len(score)
     hi = n if hi is None else min(hi, n)
@@ -160,6 +160,8 @@ def pick_moments(score, audio_z, chat_z, count, before, after, sensitivity,
         if chat_z is not None and chat_z[p] >= sensitivity * 0.7:
             reasons.append("chat went crazy")
         start, end = _smart_edges(p, max(0, p - before), min(n, p + after), score, loud, sensitivity, max_len)
+        if end_limit is not None:  # never run into the outro / end credits
+            end = max(min(end, end_limit), min(n, p + 2))
         if out and start < out[-1]["end"]:  # never overlap the previous clip: split the gap
             mid = (out[-1]["peak"] + p) // 2
             out[-1]["end"] = min(out[-1]["end"], mid)
@@ -171,11 +173,23 @@ def pick_moments(score, audio_z, chat_z, count, before, after, sensitivity,
     return out
 
 
+def intro_outro(n):
+    """Seconds to leave out at the start (intro, "starting soon") and end (outro, end credits, "bye!")."""
+    if n <= 60:
+        return 0, 0
+    if n <= 300:  # short video / screen recording: just a little at each end
+        return int(n * 0.04), int(n * 0.08)
+    return min(90, max(15, int(n * 0.04))), min(90, max(25, int(n * 0.06)))
+
+
 def find_highlights(video_path, chat_path=None, count=5, before=12, after=18, sensitivity=2.0,
-                    chat_weight=0.55):
+                    chat_weight=0.55, skip_ends=True):
     """Return a list of {'start','end','peak','score','reason'} sorted by time."""
     loud = audio_loudness(video_path)
     if len(loud) == 0:
         return []
     score, audio_z, chat_z = score_series(loud, chat_activity(chat_path, len(loud)), chat_weight)
-    return pick_moments(score, audio_z, chat_z, count, before, after, sensitivity, loud=loud)
+    n = len(loud)
+    intro, outro = intro_outro(n) if skip_ends else (0, 0)
+    return pick_moments(score, audio_z, chat_z, count, before, after, sensitivity, loud=loud,
+                        lo=intro, hi=n - outro, end_limit=n - outro if outro else None)

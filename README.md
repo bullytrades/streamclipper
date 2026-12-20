@@ -84,6 +84,13 @@ Open http://localhost:5000, then:
 - **Clip a single video**: paste any VOD, Kick video or TikTok URL.
 - Watch, download or delete clips. Files are saved in `data/clips/`.
 
+## Watermark & skipping intros
+
+- **Watermark** (Settings): your @handle is put on every new clip (top-right on normal clips, above the
+  video on Shorts). Leave it empty for no watermark.
+- **Skip intros, outros & credits** (Settings, on by default): the first and last bit of every video
+  is never clipped, so you don't get "starting soon" screens, goodbyes or end credits.
+
 ## Post a clip in one tap
 
 Every clip has a **📤 Post** button. It writes a catchy title (it spots scary / rage / clutch / fail / funny

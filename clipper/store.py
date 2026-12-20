@@ -19,6 +19,8 @@ DEFAULT_SETTINGS = {
     "captions": True,           # burn TikTok-style captions in + quote titles (needs faster-whisper)
     "caption_model": "base",    # whisper size: tiny / base / small (bigger = better but slower)
     "chat_weight": 0.55,        # how much chat counts vs. audio (auto-tuned by your 👍/👎)
+    "skip_intro_outro": True,   # never clip the first/last bit of a video (intros, outros, end credits)
+    "watermark": "@BloxHighlights1",  # shown on every clip; empty = no watermark
     "channel_name": "Blox Highlights",  # used in the ready-made video descriptions
     "hashtags": "#roblox #funny #gaming #clips #shorts",
     "live_clips_per_hour": 8,   # cap on clips made from a live stream per hour

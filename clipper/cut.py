@@ -43,11 +43,12 @@ def cut_segments(segments, start, end, name):
 
 
 def _render(src, out, vertical=False, ass=None):
-    """Re-render src as out, optionally 9:16 and/or with burned-in captions.
+    """Re-render src as out, optionally 9:16 and/or with burned-in .ass overlays (captions, watermark).
     Runs inside CLIPS_DIR with relative names so Windows paths (C:\\...) never reach the filter."""
     chain = VERTICAL_FILTER if vertical else "[0:v]null"
-    if ass:
-        chain += f",subtitles={ass.name}"
+    for a in ([ass] if ass and not isinstance(ass, (list, tuple)) else (ass or [])):
+        if a:
+            chain += f",subtitles={a.name}"
     subprocess.run(["ffmpeg", "-y", "-v", "error", "-i", src.name, "-filter_complex", chain + "[v]",
                     "-map", "[v]", "-map", "0:a?", *ENCODE, out.name], check=True, cwd=CLIPS_DIR)
     return out
@@ -65,20 +66,29 @@ def finish(plain, peak_offset, settings, log=print):
     if words:
         extra["quote"] = captions.quote(words, peak_offset)
         extra["transcript"] = " ".join(w["word"] for w in words)
+    mark = (settings.get("watermark") or "").strip()
     tmp = []
     try:
         if settings.get("vertical"):
-            ass = None
+            layers = []
             if words:
-                ass = captions.write_ass(words, CLIPS_DIR / f".{plain.stem}_v.ass", 1080, 1920, vertical=True)
-                tmp.append(ass)
-            files.append(_render(plain, plain.with_name(f"{plain.stem}_vertical.mp4"), True, ass))
-        if words:  # burn captions into the normal version too
+                layers.append(captions.write_ass(words, CLIPS_DIR / f".{plain.stem}_v.ass", 1080, 1920, vertical=True))
+            if mark:
+                layers.append(captions.write_watermark(mark, CLIPS_DIR / f".{plain.stem}_vw.ass", 1080, 1920, True))
+            tmp += layers
+            files.append(_render(plain, plain.with_name(f"{plain.stem}_vertical.mp4"), True, layers))
+        if words or mark:  # burn captions / watermark into the normal version too
             w, h = captions.video_size(plain)
-            ass = captions.write_ass(words, CLIPS_DIR / f".{plain.stem}_h.ass", w, h)
-            tmp.append(ass)
-            capped = _render(plain, plain.with_name(f".{plain.stem}_cap.mp4"), False, ass)
+            layers = []
+            if words:
+                layers.append(captions.write_ass(words, CLIPS_DIR / f".{plain.stem}_h.ass", w, h))
+            if mark:
+                layers.append(captions.write_watermark(mark, CLIPS_DIR / f".{plain.stem}_hw.ass", w, h))
+            tmp += layers
+            capped = _render(plain, plain.with_name(f".{plain.stem}_cap.mp4"), False, layers)
             os.replace(capped, plain)
+            if mark:
+                extra["watermarked"] = True
     except subprocess.CalledProcessError as e:
         log(f"  could not make extra versions: {e}")
     finally:

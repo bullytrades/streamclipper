@@ -26,7 +26,8 @@ def process_video(url, streamer="manual", title=None, settings=None, keep_downlo
     moments = detect.find_highlights(video, chat, count=int(s["clips_per_video"]),
                                      before=int(s["clip_before"]), after=int(s["clip_after"]),
                                      sensitivity=float(s["sensitivity"]),
-                                     chat_weight=float(s["chat_weight"]))
+                                     chat_weight=float(s["chat_weight"]),
+                                     skip_ends=bool(s.get("skip_intro_outro", True)))
     log(f"  found {len(moments)} highlight(s)")
     made = []
     base = f"{_slug(streamer, 20)}_{_slug(title)}"

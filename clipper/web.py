@@ -138,6 +138,8 @@ def settings():
     for k, default in store.DEFAULT_SETTINGS.items():
         if isinstance(default, bool):
             db["settings"][k] = k in request.form
+        elif k == "watermark" and k in request.form:
+            db["settings"][k] = request.form[k].strip()[:40]
         elif k in request.form and request.form[k] != "":
             db["settings"][k] = type(default)(float(request.form[k])) if isinstance(default, int) \
                 else type(default)(request.form[k])
@@ -241,8 +243,16 @@ def make_vertical():
     def work():
         from .cut import _render
         try:
+            from .captions import write_watermark
             src = CLIPS_DIR / plain
-            out = _render(src, src.with_name(f"{src.stem}_vertical.mp4"), vertical=True)
+            mark = (db["settings"].get("watermark") or "").strip()
+            layer = write_watermark(mark, CLIPS_DIR / f".{src.stem}_vw.ass", 1080, 1920, True) \
+                if mark and not clip.get("watermarked") else None
+            try:
+                out = _render(src, src.with_name(f"{src.stem}_vertical.mp4"), vertical=True, ass=layer)
+            finally:
+                if layer:
+                    layer.unlink(missing_ok=True)
             with store._lock:
                 d = store.load()
                 for c in d["clips"]:

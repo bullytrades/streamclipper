@@ -25,47 +25,100 @@ GAMES = sorted([
     "Pet Simulator 99", "Pet Simulator", "Bee Swarm", "Da Hood", "Dead Rails", "Fisch", "Forsaken",
     "Mimic", "Rainbow Friends", "Break In", "Flee the Facility", "Royale High", "Shindo Life",
     "Anime Adventures", "Funky Friday", "Natural Disaster Survival", "Hide and Seek", "Obby",
+    "MeepCity", "Bloxburg", "Prison Life", "Work at a Pizza Place", "Slap Battles", "Ink Game",
+    "Blade Ball", "Survive the Killer", "Pls Donate", "Speed Draw", "Fashion Famous", "Grace",
+    "Hunters", "Squid Game", "Find the Markers", "Natural Disasters",
     "Minecraft", "Fortnite", "GTA", "Valorant", "Among Us",
 ], key=len, reverse=True)
 
-# kind of moment -> words that give it away in the transcript
+# kind of moment -> phrases that give it away in what was said (longer phrases count double)
 MOODS = {
-    "scared": ["scared", "jumpscare", "jump scare", "what was that", "behind me", "run", "help me", "nope",
-               "creepy", "oh my god", "omg", "i'm out", "im out", "terrified", "monster", "it's coming"],
-    "rage":   ["are you kidding", "you're kidding", "why", "stop", "this game", "rigged", "i hate", "no no no",
-               "come on", "seriously", "what the", "are you serious", "unbelievable", "trash"],
-    "win":    ["let's go", "lets go", "yes", "we did it", "won", "first place", "clutch", "gg", "we got it",
-               "finally", "easy", "ez", "insane", "no way"],
-    "fail":   ["died", "dead", "i fell", "fell", "oops", "lost", "bruh", "my bad", "how did i", "nooo", "noo"],
-    "funny":  ["haha", "lol", "lmao", "laugh", "funny", "bro", "dude", "what is he", "what is that"],
+    "scared": ["scared", "jumpscare", "jump scare", "what was that", "behind me", "run run", "help me", "nope",
+               "creepy", "i'm out", "im out", "terrified", "monster", "it's coming", "it's chasing", "get away",
+               "ahh", "aaah"],
+    "rage":   ["are you kidding", "you're kidding", "rigged", "i hate this", "no no no", "come on",
+               "are you serious", "unbelievable", "this is trash", "i'm so mad", "i quit", "why does this",
+               "what the heck", "bro what"],
+    "win":    ["let's go", "lets go", "we did it", "i won", "we won", "first place", "clutch", "we got it",
+               "finally", "no way", "victory", "i did it", "easy win", "gg"],
+    "fail":   ["i died", "i'm dead", "im dead", "i fell", "oops", "i lost", "we lost", "my bad", "how did i",
+               "nooo", "i messed up", "that was my", "why did i"],
+    "funny":  ["haha", "lol", "lmao", "i'm crying", "im crying", "that's so funny", "i can't breathe", "bro",
+               "what is he doing", "what is that"],
 }
 
-TITLES = {
+# specific things that happen in Roblox videos -> much better titles than a generic mood
+# ({who} = streamer or "Bro", {in_game} = " in Doors" or "")
+TOPICS = [
+    (["scammed", "scam", "scammer"], ["{who} got SCAMMED{in_game} 💀", "Scamming gone WRONG{in_game} 😭"]),
+    (["hacker", "hacking", "exploiter", "hacks"], ["{who} ran into a HACKER{in_game} 😱", "This HACKER ruined everything 💀"]),
+    (["admin", "admin abuse", "admin commands"], ["{who} met an ADMIN{in_game} 😳", "ADMIN ABUSE gone wrong 💀"]),
+    (["banned", "ban me", "get banned"], ["{who} almost got BANNED 💀", "This is how you get BANNED{in_game} 😭"]),
+    (["robux"], ["{who} spent HOW much Robux?! 💸", "This cost {who} SO much Robux 😭"]),
+    (["pay to win", "pay-to-win"], ["Roblox is SO pay to win 💀", "{who} found the most pay to win game 💸"]),
+    (["dead game"], ["{the_game} is officially DEAD 💀", "RIP{game_name} 🪦"]),
+    (["award"], ["{who} gave out the WORST award 🏆💀", "And the award goes to… 🏆😂"]),
+    (["glitch", "bug", "glitched"], ["{who} found a CRAZY glitch{in_game} 🤯", "This glitch broke the game 💀"]),
+    (["secret", "hidden"], ["{who} found a SECRET{in_game} 🤫", "Nobody knew about this secret{in_game} 🤯"]),
+    (["troll", "trolling", "trolled"], ["{who} TROLLS everyone{in_game} 😂", "{who} got TROLLED so bad 💀"]),
+    (["noob"], ["{who} pretended to be a NOOB 😂", "Noob vs Pro{in_game} 💀"]),
+    (["1v1", "one v one"], ["{who} got 1v1'd{in_game} 🔥", "The CRAZIEST 1v1{in_game} 😱"]),
+    (["trade", "trading", "traded"], ["{who}'s CRAZIEST trade{in_game} 🤑", "Was this trade a W or L? 🤔"]),
+    (["rizz"], ["{who}'s rizz is CRAZY 💀", "Roblox rizz gone WRONG 😭"]),
+    (["lag", "lagging"], ["LAG ruined this for {who} 😭", "The worst lag ever{in_game} 💀"]),
+    (["first time"], ["{who} plays{in_game} for the FIRST time 😂", "First time{in_game} gone WRONG 💀"]),
+    (["promise not to die", "not going to die", "i won't die"], ["\"I promise not to die\" 💀", "{who} promised not to die… 💀"]),
+    (["sus", "suss", "suspicious"], ["{who} shoots whoever looks SUS 💀", "Being SUS{in_game} went wrong 😂"]),
+]
+
+MOOD_TITLES = {
     "scared": ["{who} was NOT ready for this 😱", "{who} gets the WORST jumpscare 💀", "This scared {who} SO bad 😭",
                "{who} screamed so loud 😱", "Why did {who} have to see this 💀"],
     "rage":   ["{who} RAGES after this 😡", "{who} can't believe this happened 😤", "This made {who} lose it 😡",
-               "{who} is done with this game 💀", "{who} almost threw the controller 😭"],
+               "{who} is DONE with this game 💀", "{who} almost threw the controller 😭"],
     "win":    ["{who} pulled off the IMPOSSIBLE 🔥", "{who}'s most INSANE clutch 🤯", "{who} actually did it 😱🔥",
                "Nobody expected {who} to win this 🏆", "{who} goes CRAZY after this 🔥"],
     "fail":   ["{who}'s BIGGEST fail 💀", "{who} instantly regretted this 😭", "This went SO wrong for {who} 💀",
                "{who} had one job 😂", "How did {who} mess this up 😭"],
     "funny":  ["{who} can't stop laughing 😂", "{who}'s FUNNIEST moment 😂", "{who} completely loses it 😂",
                "I can't believe {who} said this 💀", "{who} had chat CRYING 😂"],
-    "chat":   ["Chat went CRAZY over this 😱", "{who}'s chat could NOT believe this 💀", "This broke {who}'s chat 🤯",
-               "Chat spammed W after this 🔥"],
-    "hype":   ["{who}'s most INSANE moment 🤯", "{who} goes CRAZY 😱", "{who} was NOT ready 💀",
+    "chat":   ["Chat went CRAZY over this 😱", "{who}'s chat could NOT believe this 💀", "This broke {who}'s chat 🤯"],
+    "hype":   ["{who} was NOT ready 💀", "{who} goes CRAZY 😱", "{who}'s most INSANE moment 🤯",
                "This is why we watch {who} 😂"],
 }
 
 HOOKS = {
-    "scared": "{who} was just minding their business{game_in}... then THIS happened 😱",
-    "rage":   "{who} could NOT handle this{game_in} 😡",
-    "win":    "{who} pulled off something nobody saw coming{game_in} 🔥",
-    "fail":   "{who} really thought this would work{game_in} 💀",
-    "funny":  "{who} had the whole stream dying of laughter{game_in} 😂",
-    "chat":   "This moment{game_in} made {who}'s chat explode 🤯",
-    "hype":   "One of {who}'s craziest moments{game_in} 🤯",
+    "scared": "{who} was just minding their business{in_game}… then THIS happened 😱",
+    "rage":   "{who} could NOT handle this{in_game} 😡",
+    "win":    "{who} pulled off something nobody saw coming{in_game} 🔥",
+    "fail":   "{who} really thought this would work{in_game} 💀",
+    "funny":  "{who} had the whole stream dying of laughter{in_game} 😂",
+    "chat":   "This moment{in_game} made {who}'s chat explode 🤯",
+    "hype":   "One of {who}'s craziest moments{in_game} 🤯",
 }
+
+QUESTIONS = {
+    "scared": "Would you have survived this? 👇",
+    "rage":   "Would you have raged too? 😤👇",
+    "win":    "Could YOU pull this off? 🔥👇",
+    "fail":   "Rate this fail from 1-10 💀👇",
+    "funny":  "Tag a friend who would laugh at this 😂👇",
+    "chat":   "What would you have typed in chat? 👇",
+    "hype":   "W or L? Tell me in the comments 👇",
+}
+
+# words that point to a game even when its name isn't said
+GAME_HINTS = {"Murder Mystery 2": ["murderer", "sheriff", "the murder", "innocent"],
+              "Doors": ["seek", "figure", "rush", "ambush"],
+              "99 Nights in the Forest": ["the deer", "lost children", "campfire"],
+              "Grow a Garden": ["seeds", "my garden", "harvest"]}
+
+# things everyone says - too generic to be a title on their own
+GENERIC = {"oh my god", "oh my gosh", "what", "no way", "bro", "wait", "what the", "let's go", "lets go",
+           "yes", "no", "okay", "what is that", "oh no", "come on", "what was that", "are you serious"}
+
+FILLER = ("so ", "anyway", "um", "uh", "basically", "like ", "and ", "okay", "ok ", "i mean", "well ", "yeah ")
+OUTRO_WORDS = ("subscribe", "next one", "next video", "bye", "see you", "thanks for watching", "link in")
 
 
 def _who(clip, streamers):
@@ -89,26 +142,38 @@ def _trim(text, n):
 
 
 def _has(text, word):
-    return re.search(r"(?<![a-z])" + re.escape(word) + r"(?![a-z])", text) is not None
+    if re.search(r"(?<![a-z])" + re.escape(word) + r"(?![a-z])", text):
+        return True
+    squashed = word.replace(" ", "")  # "Meep City" said / typed with a space still counts as MeepCity
+    return len(squashed) > 5 and squashed in text.replace(" ", "")
+
+
+def _said(clip):
+    return " ".join([clip.get("quote") or "", clip.get("transcript") or ""]).lower()
 
 
 def find_game(clip, settings):
-    """Name of the game being played, from the stream title (or 'Roblox' if the channel is about Roblox)."""
-    title = re.sub(r"^🔴 LIVE [^·]*· ", "", clip.get("title") or "")
-    for g in GAMES:
-        if _has(title.lower(), g.lower()):
+    """The game being played: from the stream title, else from what was said, else 'Roblox' for a Roblox channel."""
+    title = re.sub(r"^🔴 LIVE [^·]*· ", "", clip.get("title") or "").lower()
+    for text in (title, _said(clip)):
+        for g in GAMES:
+            if _has(text, g.lower()):
+                return g
+    said = _said(clip)
+    for g, hints in GAME_HINTS.items():
+        if sum(_has(said, h) for h in hints) >= 1 and ("roblox" in title or g == "Murder Mystery 2"):
             return g
-    if "roblox" in title.lower() or "roblox" in (settings.get("hashtags") or "").lower():
+    if "roblox" in title or "roblox" in _said(clip) or "roblox" in (settings.get("hashtags") or "").lower():
         return "Roblox"
     return None
 
 
 def find_mood(clip):
     """What kind of moment this is: scared / rage / win / fail / funny / chat / hype."""
-    text = " ".join([clip.get("quote") or "", clip.get("transcript") or ""]).lower()
+    text = _said(clip)
     best, hits = None, 0
     for mood, words in MOODS.items():
-        n = sum(_has(text, w) for w in words)
+        n = sum((2 if " " in w else 1) for w in words if _has(text, w))
         if n > hits:
             best, hits = mood, n
     if best:
@@ -119,56 +184,111 @@ def find_mood(clip):
     return "hype"
 
 
-def _pick(options, clip, variant):
-    """The same clip always gets the same wording, unless a new variant is asked for."""
-    seed = int(hashlib.md5(((clip.get("files") or ["x"])[0]).encode()).hexdigest(), 16)
-    return options[(seed + variant) % len(options)]
+def find_topic(clip):
+    """Title templates for the most specific thing that happened (scam, hacker, glitch...), or []."""
+    text = " ".join([_said(clip), (clip.get("title") or "").lower()])
+    for words, titles in TOPICS:
+        if any(_has(text, w) for w in words):
+            return titles
+    return []
 
 
-def _clean_quote(clip):
-    q = (clip.get("quote") or "").strip("“”\" .")
-    return q if 6 <= len(q) <= 70 else ""
+def best_quote(clip, max_words=12):
+    """The punchiest thing said in the clip, for a quote title - or '' if nothing is good enough."""
+    text = (clip.get("transcript") or "").strip()
+    peak = (clip.get("quote") or "").strip("“”\" ")
+    parts = []
+    for sent in re.split(r"(?<=[.!?])\s+", text):
+        # captions often miss full stops: "...basically deaf So when I..." -> split before "So"
+        for piece in re.split(r"(?<=[a-z,])\s+(?=(?!I\b|I')[A-Z])", sent):
+            if len(piece.split()) > max_words:  # still too long: try the pieces between commas
+                parts += [x.strip() for x in piece.split(",") if x.strip()]
+                parts.append(re.sub(r"^.*,\s*", "", piece))  # and the last clause on its own
+            parts.append(piece.strip())
+    if peak:
+        parts.append(peak)
+    best, best_score = "", 1.5
+    topic_words = next((ws for ws, _ in TOPICS if any(_has(_said(clip), w) for w in ws)), [])
+    for p in parts:
+        words = p.split()
+        low = p.lower()
+        while words:  # drop "Anyways," "So" "I mean," ... at the start
+            head = " ".join(words).lower()
+            f = next((f for f in FILLER if head.startswith(f.strip())), None)
+            if not f:
+                break
+            words = words[len(f.strip().split()):]
+            if words and words[0] in (",",):
+                words = words[1:]
+        p = " ".join(words)
+        low = p.lower()
+        if not 3 <= len(words) <= max_words or any(w in low for w in OUTRO_WORDS):
+            continue
+        if re.sub(r"[^a-z' ]", "", low).strip() in GENERIC:
+            continue
+        score = 3 - abs(len(words) - 6) * (0.25 if max_words <= 12 else 0.1)
+        score += 2 if p.endswith("!") else 1 if p.endswith("?") else 0
+        score += sum(1 for w in words if len(w) > 2 and w.isupper())
+        score += 2 if any(_has(low, w) for ws in MOODS.values() for w in ws) else 0
+        score += 1 if p == peak else 0
+        score += 3 if any(_has(low, w) for w in topic_words) else 0  # backs up the title
+        score -= 2 if low.startswith(FILLER) else 0
+        if score > best_score:
+            best, best_score = p, score
+    best = best.strip(" .")
+    return best[0].upper() + best[1:] if best else ""
 
 
-def make_title(clip, display, vertical, settings=None, variant=0):
+def _fill(template, who, game):
+    in_game = f" in {game}" if game and game != "Roblox" else ""
+    t = template.replace("{who}'s", "{who}’s")
+    if who is None:  # unknown streamer: "Bro was NOT ready" reads naturally on Shorts
+        if "{who}" in t and not t.startswith("{who}"):
+            return None  # "This scared Bro SO bad" doesn't - skip those
+        t = t.replace("{who}’s", "Bro’s").replace("{who}", "Bro")
+    specific = game if game and game != "Roblox" else ""
+    return t.format(who=who or "Bro", in_game=in_game, game_name=f" {specific}" if specific else "",
+                    the_game=specific or "This Roblox game")
+
+
+def title_options(clip, display, settings=None):
+    """Every title idea for a clip, best first."""
     settings = settings or {}
-    who = display or "He"
     mood, game = find_mood(clip), find_game(clip, settings)
-    options = [t.format(who=who) for t in TITLES[mood]]
-    quote = _clean_quote(clip)
-    if quote:  # what they said is often the best title - offer it as a choice too
-        emoji = {"scared": "😱", "rage": "😡", "win": "🔥", "fail": "💀"}.get(mood, "😂")
-        options += [f"“{quote}” {emoji}" + (f" | {display}" if display else ""),
-                    f"{who}: “{quote}” {emoji}"]
-    base = _pick(options, clip, variant)
-    if game and game.lower() not in base.lower():
-        base = _add_game(base, game)
-    if vertical and (clip.get("end", 0) - clip.get("start", 0)) <= 180:  # Shorts can be up to 3 minutes
-        base += " #shorts"
-    return _trim(base, TITLE_MAX)
+    emoji = {"scared": "😱", "rage": "😡", "win": "🔥", "fail": "💀"}.get(mood, "😂")
+    options = [_fill(t, display, game) for t in find_topic(clip)]
+    if "{game_name}" in " ".join(find_topic(clip)) and not (game and game != "Roblox"):
+        options = [o for o in options if o and "RIP 🪦" not in o]
+    quote = best_quote(clip)
+    if quote:
+        options.append(f"\"{quote}\" {emoji}")
+    options += [_fill(t, display, game) for t in MOOD_TITLES[mood]]
+    options = [o for o in options if o]
+    if quote and display:
+        options.append(f"{display}: \"{quote}\" {emoji}")
+    # name the game when we know it and it isn't in the title yet
+    out = []
+    for o in options:
+        if game and game != "Roblox" and not _has(o.lower(), game.lower()) and len(o) < 60:
+            m = EMOJI_END.match(o)
+            o = f"{m.group(1)} in {game}{m.group(2)}" if m and '"' not in o else o + f" | {game}"
+        out.append(o)
+    return list(dict.fromkeys(out))
 
 
 EMOJI_END = re.compile(r"^(.*?)(\s*[\U0001F000-\U0001FFFF\u2600-\u27BF]+)$")
 
 
-def _add_game(title, game):
-    """'xQc was NOT ready 😱' -> 'xQc was NOT ready in Doors 😱' (only if it stays short)."""
-    extra = " (Roblox)" if game == "Roblox" else f" in {game}"
-    if len(title) + len(extra) > 75:
-        return title
-    if "“" in title:
-        return title
-    m = EMOJI_END.match(title)
-    return f"{m.group(1)}{extra}{m.group(2)}" if m else title + extra
-
-
-def _summary(clip, who, game):
-    """One or two lines saying what happens, using the captions if we have them."""
-    words = (clip.get("transcript") or "").split()
-    if len(words) >= 6:
-        said = " ".join(words[:45]) + ("…" if len(words) > 45 else "")
-        return f"💬 What {who} said: “{said}”"
-    return ""
+def make_title(clip, display, vertical, settings=None, variant=0):
+    options = title_options(clip, display, settings)
+    base = options[variant % len(options)]
+    game = find_game(clip, settings or {})
+    tags = []
+    if game and "roblox" not in base.lower() and (game == "Roblox" or game in GAMES):
+        tags.append("#roblox")
+    if vertical and (clip.get("end", 0) - clip.get("start", 0)) <= 180:  # Shorts can be up to 3 minutes
+        tags.append("#shorts")
+    return _trim(f"{base} {' '.join(tags)}".strip(), TITLE_MAX)
 
 
 def _clock(sec):
@@ -225,8 +345,7 @@ def long_text(video, settings, streamers, variant=0):
     keywords = [f"{game} funny moments", f"{game} compilation"]
     keywords += ["roblox funny moments", "roblox compilation"] if game != "Roblox" else []
     keywords += [f"{n} funny moments" for n in names[:3]]
-    lines += ["", "Search: " + ", ".join(dict.fromkeys(keywords)),
-              "", "All clips belong to their original creators.", "", " ".join(tags)]
+    lines += ["", "All clips belong to their original creators.", "", " ".join(tags[:8])]
     tag_words = list(dict.fromkeys(k.lower() for k in keywords + [game, "roblox", "funny moments", "compilation"]
                                    + names + ([channel] if channel else [])))
     return {"title": title, "description": "\n".join(lines).strip(),
@@ -240,54 +359,63 @@ def post_text(clip, settings, streamers, variant=0):
     if clip.get("long"):
         return long_text(clip, settings, streamers, variant)
     plat, name, display = _who(clip, streamers)
-    who = display or "this streamer"
+    who = display or "Bro"
     files = clip.get("files") or []
     vertical_file = next((f for f in files if "vertical" in f), None)
     file = vertical_file or (files[0] if files else None)
     channel = (settings.get("channel_name") or "").strip()
     mood, game = find_mood(clip), find_game(clip, settings)
-
-    tags = [t for t in (settings.get("hashtags") or "").split() if t.startswith("#")]
-    extra = [_tag(name)] if name else []
-    if game and game != "Roblox":
-        extra.append(_tag(game))
-    extra.append({"scared": "#scary", "rage": "#rage", "win": "#clutch", "fail": "#fail"}.get(mood, "#funnymoments"))
-    tags = list(dict.fromkeys(tags + extra))  # no duplicates, keep order
-
     title = make_title(clip, display, bool(vertical_file), settings, variant)
-    game_in = f" in {game}" if game and game != "Roblox" else (" on Roblox" if game else "")
-    lines = [HOOKS[mood].format(who=who, game_in=game_in)]
-    summary = _summary(clip, who, game)
-    if summary:
-        lines += ["", summary]
-    lines += ["", "👀 Watch till the end!"]
-    lines.append("")
+    clean_title = re.sub(r"\s*#\w+", "", title).strip()
+
+    # hashtags: the most relevant first (YouTube shows the first 3 above the title), max 8
+    tags = ["#roblox"] if game else []
+    if game and game != "Roblox":
+        tags.append(_tag(game))
+    if vertical_file:
+        tags.append("#shorts")
     if name:
-        lines.append(f"🎥 All credit to {display}: {profile_url(plat, name)}")
-        lines.append(f"   Go follow {display} on {PLATFORM_NAMES.get(plat, plat)}!")
+        tags.append(_tag(display or name))
+    tags.append({"scared": "#scary", "rage": "#rage", "win": "#clutch", "fail": "#fail"}.get(mood, "#funny"))
+    tags += [t for t in (settings.get("hashtags") or "").split() if t.startswith("#")]
+    tags = list(dict.fromkeys(t.lower() for t in tags if t))[:8]
+
+    in_game = f" in {game}" if game and game != "Roblox" else (" in Roblox" if game else "")
+    quote = best_quote(clip, max_words=20)  # the description has room for a longer line
+    lines = []
+    if quote and quote.lower() not in clean_title.lower():
+        lines.append(f"\"{quote}\" - {who} 💀" if display else f"\"{quote}\" 💀")
+    else:
+        lines.append(_fill(HOOKS[mood].replace("{in_game}", in_game), display, game))
+    lines += ["", QUESTIONS[mood], ""]
+    if name:
+        lines.append(f"🎥 Credit: {display} - {profile_url(plat, name)}")
+        lines.append(f"Go follow {display} on {PLATFORM_NAMES.get(plat, plat)}, they deserve it!")
     if clip.get("source") and clip.get("source") != (profile_url(plat, name) if name else None):
-        lines.append(f"📺 Full stream: {clip['source']}")
-    lines.append("")
+        lines.append(f"📺 Full video: {clip['source']}")
+    if name or clip.get("source"):
+        lines.append("")
     if channel:
-        lines.append(f"🔔 Subscribe to {channel} for the funniest "
-                     f"{'Roblox ' if game else ''}clips every day!")
-    lines.append("👍 Like if this made you laugh & comment who we should clip next!")
-    keywords = [f"{who} funny moments", f"{who} clips", f"best of {who}"]
-    if game:
-        keywords += [f"{game} funny moments", f"{game} highlights"]
-        if game != "Roblox":
-            keywords.append("roblox funny moments")
-    lines += ["", "Search: " + ", ".join(keywords),
-              "", "All clips belong to their original creators.", "", " ".join(tags)]
+        lines.append(f"🔔 Subscribe to {channel} for daily {'Roblox ' if game else ''}clips!")
+    lines += ["", "All clips belong to their original creators.", "", " ".join(tags)]
     description = "\n".join(lines).strip()
 
-    tiktok_tags = " ".join(t for t in tags if t.lower() != "#shorts")
-    tiktok_tags += "" if "#fyp" in tiktok_tags.lower() else " #fyp #foryou"
-    caption = f"{title.replace(' #shorts', '')} {tiktok_tags}".strip()
+    tiktok_tags = [t for t in tags if t != "#shorts"] + ["#fyp", "#foryou"]
+    caption = f"{clean_title} {' '.join(dict.fromkeys(tiktok_tags))}"
     if name:
         caption += f"\n🎥 {display} on {PLATFORM_NAMES.get(plat, plat)}"
-    tag_words = keywords + [t.lstrip("#") for t in tags if t.lower() != "#shorts"] + ([channel.lower()] if channel else [])
-    tag_words = list(dict.fromkeys(w.lower() for w in tag_words))
+
+    keywords = []
+    if display:
+        keywords += [f"{display} funny moments", f"{display} clips", display]
+    if game:
+        keywords += [f"{game} funny moments", f"{game} moments", "roblox funny moments", "roblox", game]
+    keywords += [{"scared": "roblox scary moments", "rage": "roblox rage", "win": "roblox clutch",
+                  "fail": "roblox fails"}.get(mood, "roblox funny"), "roblox shorts", "funny moments"]
+    if channel:
+        keywords.append(channel)
+    tag_words = list(dict.fromkeys(k.lower() for k in keywords))
     return {"title": title, "description": description, "caption": _trim(caption, TIKTOK_MAX),
-            "tags": ", ".join(tag_words)[:480], "file": file, "vertical": bool(vertical_file), "posted": clip.get("posted") or [],
-            "mood": mood, "game": game}
+            "tags": ", ".join(tag_words)[:480], "file": file, "vertical": bool(vertical_file),
+            "posted": clip.get("posted") or [], "mood": mood, "game": game,
+            "options": len(title_options(clip, display, settings))}

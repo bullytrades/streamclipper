@@ -5,6 +5,7 @@ Each clip is transcribed with Whisper (runs on your computer, free). That gives
   * a "quote" title: what was being said right at the peak of the moment
 """
 import json
+import re
 import subprocess
 import threading
 
@@ -132,6 +133,32 @@ def write_ass(words, path, width, height, vertical=False):
                 ("{\\c&H00E5FF&}" + _clean(x["word"]) + "{\\c&HFFFFFF&}") if j == i else _clean(x["word"])
                 for j, x in enumerate(chunk))
             lines.append(f"Dialogue: 0,{_ts(start)},{_ts(end)},Cap,,0,0,0,,{text}")
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    return path
+
+
+def write_watermark(text, path, width, height, vertical=False):
+    """An .ass file that shows `text` (e.g. @YourChannel) for the whole clip.
+    Vertical: centered just above the video; wide: top-right corner. Slightly see-through."""
+    text = re.sub(r"[{}\\]", "", text or "").strip()[:40]
+    if vertical:
+        size, align, ml, mr, mv = round(height * 0.03), 8, 40, 40, round(height * 0.27)
+    else:
+        size, align, ml, mr, mv = round(height * 0.045), 9, 40, round(width * 0.025), round(height * 0.035)
+    outline = max(2, round(size * 0.08))
+    lines = [
+        "[Script Info]", "ScriptType: v4.00+", f"PlayResX: {width}", f"PlayResY: {height}",
+        "ScaledBorderAndShadow: yes", "",
+        "[V4+ Styles]",
+        "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, "
+        "Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, "
+        "Shadow, Alignment, MarginL, MarginR, MarginV, Encoding",
+        f"Style: WM,Arial Black,{size},&H50FFFFFF,&H50FFFFFF,&H80000000,&H00000000,"
+        f"-1,0,0,0,100,100,1,0,1,{outline},0,{align},{ml},{mr},{mv},1",
+        "", "[Events]",
+        "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text",
+        f"Dialogue: 1,0:00:00.00,9:59:59.00,WM,,0,0,0,,{text}",
+    ]
     path.write_text("\n".join(lines) + "\n", encoding="utf-8")
     return path
 
