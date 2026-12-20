@@ -239,6 +239,12 @@ def best_quote(clip, max_words=12):
     return best[0].upper() + best[1:] if best else ""
 
 
+def _pick(options, clip, variant):
+    """The same video always gets the same wording, unless a new variant is asked for."""
+    seed = int(hashlib.md5(((clip.get("files") or ["x"])[0]).encode()).hexdigest(), 16)
+    return options[(seed + variant) % len(options)]
+
+
 def _fill(template, who, game):
     in_game = f" in {game}" if game and game != "Roblox" else ""
     t = template.replace("{who}'s", "{who}’s")
@@ -331,7 +337,7 @@ def long_text(video, settings, streamers, variant=0):
     lines = [f"The funniest {game} moments{' from ' + ', '.join(names[:3]) if names else ''} in one video 😂",
              "Which clip was your favourite? Tell me in the comments! 👇", "", "⏱️ Chapters"]
     for i, part in enumerate(parts, 1):
-        chapter = re.sub(r"\s*#shorts", "", part.get("title") or f"Clip {i}")
+        chapter = re.sub(r"\s*#\w+", "", part.get("title") or f"Clip {i}").strip()
         lines.append(f"{_clock(part['at'])} {chapter}")
     lines.append("")
     if credits:
