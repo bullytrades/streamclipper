@@ -101,9 +101,11 @@
 <body>
 <header><img src="/static/icon-192.png" alt=""><h1>StreamClipper</h1><span class="sub">auto-clips the funniest &amp; hypest moments</span>
   {% if not hosted %}
-  <form method="post" action="/quit" class="quit" style="margin-left:auto"
+  <div style="margin-left:auto;display:flex;gap:8px;align-items:center">
+  <button class="ghost quit" id="updBtn" style="display:none" onclick="doUpdate()">⬆ Update</button>
+  <form method="post" action="/quit" class="quit" id="quitForm"
         onsubmit="return confirm('Stop StreamClipper completely? Live clipping will stop too.')">
-    <button class="ghost quit" title="Stop StreamClipper">⏻ Quit</button></form>
+    <button class="ghost quit" title="Stop StreamClipper">⏻ Quit</button></form></div>
   {% elif has_password %}
   <form method="post" action="/logout" class="quit" style="margin-left:auto">
     <button class="ghost quit">Log out</button></form>
@@ -275,6 +277,30 @@ async function copyRaw(text) {
   ta.select(); let ok = false; try { ok = document.execCommand('copy'); } catch (e) {} ta.remove(); return ok;
 }
 async function copyText(id, msg) { if (await copyRaw(document.getElementById(id).value)) toast(msg + ' ✓'); }
+{% if not hosted %}
+fetch('/update/check').then(r => r.json()).then(u => {
+  if (u.available === false) return;  // up to date (or offline)
+  updBtn.textContent = u.available ? '⬆ Update available' : '⬆ Update';
+  updBtn.title = u.latest ? 'Newest: ' + u.latest : '';
+  if (u.available) updBtn.style.borderColor = 'var(--accent)';
+  updBtn.style.display = '';
+}).catch(() => {});
+async function doUpdate() {
+  if (!confirm('Download the newest StreamClipper and restart it?\nYour streamers, clips and settings are kept.')) return;
+  updBtn.disabled = true; updBtn.textContent = '⬇ Updating…';
+  let r;
+  try { r = await (await fetch('/update', {method: 'POST'})).json(); } catch (e) { r = {ok: false, error: 'Could not reach StreamClipper'}; }
+  if (!r.ok) { alert(r.error); updBtn.disabled = false; updBtn.textContent = '⬆ Update'; return; }
+  updBtn.textContent = '🔄 Restarting…';
+  let wentDown = false;
+  for (let i = 0; i < 120; i++) {  // wait for the old one to stop and the new one to start
+    await new Promise(res => setTimeout(res, 1000));
+    try { const h = await fetch('/healthz', {cache: 'no-store'}); if (h.ok && wentDown) { location.reload(); return; } }
+    catch (e) { wentDown = true; }
+  }
+  alert('StreamClipper updated - please open it again from your desktop icon.');
+}
+{% endif %}
 function setLen(v) {
   if (!v) return; const [b, a] = v.split(',');
   document.querySelector('[name=clip_before]').value = b; document.querySelector('[name=clip_after]').value = a;

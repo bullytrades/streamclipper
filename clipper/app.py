@@ -60,6 +60,8 @@ def main():
         log = open(log_dir / "app.log", "a", encoding="utf-8", buffering=1)
         sys.stdout = sys.stderr = log
 
+    from .update import wait_for_old
+    restarted = wait_for_old(PORT)  # True right after an update: the window is already open
     if _running():  # already running in the background - just show the window again
         open_window()
         return
@@ -72,7 +74,8 @@ def main():
         if _running():
             break
         time.sleep(0.1)
-    open_window()
+    if not restarted:
+        open_window()
     server.join()
 
 

@@ -96,6 +96,8 @@ def main(argv=None):
             from .app import make_shortcut
             return make_shortcut()
         elif args.cmd == "web":
+            from .update import wait_for_old
+            wait_for_old(args.port)
             from .web import app, autostart
             autostart()
             print(f"Open http://localhost:{args.port}")

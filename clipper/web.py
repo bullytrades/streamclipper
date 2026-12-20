@@ -289,6 +289,36 @@ def status():
                    clips=len(store.load()["clips"]))
 
 
+@app.get("/update/check")
+def update_check():
+    if HOSTED:
+        return jsonify(available=False)
+    from . import update
+    return jsonify(update.check())
+
+
+@app.post("/update")
+def update_now():
+    """Download the newest version, then restart StreamClipper (the page reloads by itself)."""
+    if HOSTED:
+        return jsonify(ok=False, error="The website updates itself.")
+    if JOB["running"]:
+        return jsonify(ok=False, error="Wait for the current scan / long video to finish first.")
+    from . import update
+    try:
+        msg = update.install(log=_log)
+    except Exception as e:  # noqa: BLE001
+        _log(f"❌ update failed: {e}")
+        return jsonify(ok=False, error=f"Update failed: {e}")
+
+    def bye():
+        live.stop(wait=True)
+        update.restart()
+        os._exit(0)
+    threading.Timer(0.5, bye).start()
+    return jsonify(ok=True, message=msg)
+
+
 @app.post("/quit")
 def quit_app():
     if HOSTED:

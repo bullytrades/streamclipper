@@ -58,6 +58,12 @@ Double-click that icon to open StreamClipper in its own window, with no console.
 - Click **⏻ Quit** in the top corner to stop it completely.
 - Anything it logs goes to `data/app.log`.
 
+## Updating the PC version
+
+Click **⬆ Update** at the top of the dashboard (it says **⬆ Update available** when there's a new
+version). StreamClipper downloads the newest version, keeps your streamers, clips and settings,
+and restarts by itself. The website version updates on its own.
+
 ## On your iPhone (like an app)
 With StreamClipper running on your PC and your phone on the same Wi-Fi:
 1. Open Safari and go to `http://<your PC's IP>:5000` (shown in the console as "Running on…", or run `ipconfig`).
