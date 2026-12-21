@@ -191,5 +191,14 @@ def find_highlights(video_path, chat_path=None, count=5, before=12, after=18, se
     score, audio_z, chat_z = score_series(loud, chat_activity(chat_path, len(loud)), chat_weight)
     n = len(loud)
     intro, outro = intro_outro(n) if skip_ends else (0, 0)
-    return pick_moments(score, audio_z, chat_z, count, before, after, sensitivity, loud=loud,
-                        lo=intro, hi=n - outro, end_limit=n - outro if outro else None)
+    best = []
+    # Edited videos (YouTube uploads) have even sound and music all the way through, so nothing
+    # stands out much: lower the bar step by step until we have enough moments, best ones first.
+    for bar in (sensitivity, sensitivity * 0.65, sensitivity * 0.4, sensitivity * 0.2, -99):
+        moments = pick_moments(score, audio_z, chat_z, count, before, after, bar, loud=loud,
+                               lo=intro, hi=n - outro, end_limit=n - outro if outro else None)
+        if len(moments) > len(best):
+            best = moments
+        if len(best) >= count:
+            break
+    return best
