@@ -259,7 +259,7 @@
   <div class="pm">
     <h3>📤 Post this clip</h3>
     <video id="pmVideo" controls playsinline preload="metadata"></video>
-    <label class="f">Title <button type="button" class="ghost" id="pmNew" onclick="newWording()" style="float:right;font-size:13px;padding:4px 10px">🎲 New title</button></label><input id="pmTitle" maxlength="100">
+    <label class="f">Title <button type="button" class="ghost" id="pmNew" onclick="newWording()" style="float:right;font-size:13px;padding:4px 10px">🎲 New title &amp; description</button></label><input id="pmTitle" maxlength="100">
     <label class="f">Description (YouTube)</label><textarea id="pmDesc"></textarea>
     <label class="f">Tags (YouTube "Show more" → Tags)</label><textarea id="pmTags" style="min-height:60px"></textarea>
     <label class="f">Caption (TikTok)</label><textarea id="pmCap" style="min-height:70px"></textarea>
@@ -336,7 +336,7 @@ async function getWording(file, v) {
 function fillWording(p) { pmTitle.value = p.title; pmDesc.value = p.description; pmCap.value = p.caption; pmTags.value = p.tags || ''; }
 async function newWording() {
   if (!PM) return; PM.v = (PM.v || 0) + 1;
-  const p = await getWording(PM.file, PM.v); if (p) { fillWording(p); toast('New title ✓'); }
+  const p = await getWording(PM.file, PM.v); if (p) { fillWording(p); toast('New title & description ✓'); }
 }
 async function openPost(file) {
   const p = await getWording(file, 0); if (!p) return;

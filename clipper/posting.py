@@ -9,7 +9,7 @@ Every clip gets its own wording, and `variant` gives a fresh one ("🎲 New titl
 import hashlib
 import re
 
-from . import store
+from . import store, writer
 from .profiles import profile_url
 
 TITLE_MAX = 100       # YouTube's limit
@@ -72,18 +72,24 @@ TOPICS = [
 ]
 
 MOOD_TITLES = {
-    "scared": ["{who} was NOT ready for this 😱", "{who} gets the WORST jumpscare 💀", "This scared {who} SO bad 😭",
+    "scared": ["{who} was NOT ready for this 😱", "{who} will never sleep again 😨", "{who} got the scare of a lifetime 💀",
+               "{who}'s scream at the end 😭", "{who} said NOPE and left 💀", "{who} gets the WORST jumpscare 💀", "This scared {who} SO bad 😭",
                "{who} screamed so loud 😱", "Why did {who} have to see this 💀"],
-    "rage":   ["{who} RAGES after this 😡", "{who} can't believe this happened 😤", "This made {who} lose it 😡",
+    "rage":   ["{who} RAGES after this 😡", "{who} has had ENOUGH 😤", "{who} is about to uninstall 💀",
+               "{who} lost it over THIS 😡", "{who} can't believe this happened 😤", "This made {who} lose it 😡",
                "{who} is DONE with this game 💀", "{who} almost threw the controller 😭"],
-    "win":    ["{who} pulled off the IMPOSSIBLE 🔥", "{who}'s most INSANE clutch 🤯", "{who} actually did it 😱🔥",
+    "win":    ["{who} pulled off the IMPOSSIBLE 🔥", "{who} is actually CRACKED 🔥", "{who} made this look EASY 😎",
+               "{who} did NOT miss 🎯", "{who}'s most INSANE clutch 🤯", "{who} actually did it 😱🔥",
                "Nobody expected {who} to win this 🏆", "{who} goes CRAZY after this 🔥"],
-    "fail":   ["{who}'s BIGGEST fail 💀", "{who} instantly regretted this 😭", "This went SO wrong for {who} 💀",
+    "fail":   ["{who}'s BIGGEST fail 💀", "{who} will never live this down 😭", "{who} fumbled SO hard 💀",
+               "{who} thought this would work 😭", "{who} instantly regretted this 😭", "This went SO wrong for {who} 💀",
                "{who} had one job 😂", "How did {who} mess this up 😭"],
-    "funny":  ["{who} can't stop laughing 😂", "{who}'s FUNNIEST moment 😂", "{who} completely loses it 😂",
+    "funny":  ["{who} can't stop laughing 😂", "{who} is TOO funny for this 😭", "{who} had me DYING 😂",
+               "{who} broke the whole stream 😂", "{who}'s FUNNIEST moment 😂", "{who} completely loses it 😂",
                "I can't believe {who} said this 💀", "{who} had chat CRYING 😂"],
     "chat":   ["Chat went CRAZY over this 😱", "{who}'s chat could NOT believe this 💀", "This broke {who}'s chat 🤯"],
-    "hype":   ["{who} was NOT ready 💀", "{who} goes CRAZY 😱", "{who}'s most INSANE moment 🤯",
+    "hype":   ["{who} was NOT ready 💀", "{who} did NOT expect this 😱", "{who} can't believe what happened 🤯",
+               "{who}'s reaction is EVERYTHING 😭", "{who} goes CRAZY 😱", "{who}'s most INSANE moment 🤯",
                "This is why we watch {who} 😂"],
 }
 
@@ -184,6 +190,15 @@ def find_mood(clip):
     return "hype"
 
 
+def find_topic_key(clip):
+    """Short name of what happened ('scammed', 'hacker', 'sus'...) or None."""
+    text = " ".join([_said(clip), (clip.get("title") or "").lower()])
+    for words, _ in TOPICS:
+        if any(_has(text, w) for w in words):
+            return words[0]
+    return None
+
+
 def find_topic(clip):
     """Title templates for the most specific thing that happened (scam, hacker, glitch...), or []."""
     text = " ".join([_said(clip), (clip.get("title") or "").lower()])
@@ -268,7 +283,9 @@ def title_options(clip, display, settings=None):
     quote = best_quote(clip)
     if quote:
         options.append(f"\"{quote}\" {emoji}")
-    options += [_fill(t, display, game) for t in MOOD_TITLES[mood]]
+    pool = list(MOOD_TITLES[mood])
+    writer.rng_for(clip).shuffle(pool)
+    options += [_fill(t, display, game) for t in pool]
     options = [o for o in options if o]
     if quote and display:
         options.append(f"{display}: \"{quote}\" {emoji}")
@@ -365,7 +382,6 @@ def post_text(clip, settings, streamers, variant=0):
     if clip.get("long"):
         return long_text(clip, settings, streamers, variant)
     plat, name, display = _who(clip, streamers)
-    who = display or "Bro"
     files = clip.get("files") or []
     vertical_file = next((f for f in files if "vertical" in f), None)
     file = vertical_file or (files[0] if files else None)
@@ -374,44 +390,24 @@ def post_text(clip, settings, streamers, variant=0):
     title = make_title(clip, display, bool(vertical_file), settings, variant)
     clean_title = re.sub(r"\s*#\w+", "", title).strip()
 
-    # hashtags: the most relevant first (YouTube shows the first 3 above the title), max 8
-    tags = ["#roblox"] if game else []
+    core = ["#roblox"] if game else []
     if game and game != "Roblox":
-        tags.append(_tag(game))
+        core.append(_tag(game))
     if vertical_file:
-        tags.append("#shorts")
+        core.append("#shorts")
     if name:
-        tags.append(_tag(display or name))
-    tags.append({"scared": "#scary", "rage": "#rage", "win": "#clutch", "fail": "#fail"}.get(mood, "#funny"))
-    tags += [t for t in (settings.get("hashtags") or "").split() if t.startswith("#")]
-    tags = list(dict.fromkeys(t.lower() for t in tags if t))[:8]
-
-    in_game = f" in {game}" if game and game != "Roblox" else (" in Roblox" if game else "")
+        core.append(_tag(display or name))
+    user_tags = [t for t in (settings.get("hashtags") or "").split() if t.startswith("#")]
+    tags = writer.hashtags(core, mood, user_tags, clip, variant)
     quote = best_quote(clip, max_words=20)  # the description has room for a longer line
-    lines = []
-    if quote and quote.lower() not in clean_title.lower():
-        lines.append(f"\"{quote}\" - {who} 💀" if display else f"\"{quote}\" 💀")
-    else:
-        lines.append(HOOKS[mood].replace("{who}'s", "{who}’s").format(who=display or "This streamer", in_game=in_game)
-                     .replace("This streamer’s", "the streamer’s") if "{who}" not in HOOKS[mood][:5]
-                     else HOOKS[mood].format(who=display or "This streamer", in_game=in_game))
-    lines += ["", QUESTIONS[mood], ""]
-    if name:
-        lines.append(f"🎥 Credit: {display} - {profile_url(plat, name)}")
-        lines.append(f"Go follow {display} on {PLATFORM_NAMES.get(plat, plat)}, they deserve it!")
-    if clip.get("source") and clip.get("source") != (profile_url(plat, name) if name else None):
-        lines.append(f"📺 Full video: {clip['source']}")
-    if name or clip.get("source"):
-        lines.append("")
-    if channel:
-        lines.append(f"🔔 Subscribe to {channel} for daily {'Roblox ' if game else ''}clips!")
-    lines += ["", "All clips belong to their original creators.", "", " ".join(tags)]
-    description = "\n".join(lines).strip()
-
-    tiktok_tags = [t for t in tags if t != "#shorts"] + ["#fyp", "#foryou"]
-    caption = f"{clean_title} {' '.join(dict.fromkeys(tiktok_tags))}"
-    if name:
-        caption += f"\n🎥 {display} on {PLATFORM_NAMES.get(plat, plat)}"
+    url = profile_url(plat, name) if name else None
+    description = writer.description(
+        clip, display=display, game=game, mood=mood, topic=find_topic_key(clip), quote=quote,
+        title=clean_title, url=url, platform=PLATFORM_NAMES.get(plat, plat or ""), channel=channel,
+        tags=tags, variant=variant)
+    caption = writer.tiktok_caption(clip, title=clean_title, quote=best_quote(clip), mood=mood, tags=tags,
+                                    display=display, platform=PLATFORM_NAMES.get(plat, plat or ""),
+                                    variant=variant)
 
     keywords = []
     if display:
