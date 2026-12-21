@@ -95,8 +95,19 @@ def index():
                            captions_ok=captions_available(), cookies=fetch.cookies_path(),
                            secret_cookies=fetch.cookies_path() == fetch.SECRET_COOKIES,
                            error=request.args.get("error"),
-                           post_titles={c["files"][0]: posting.post_text(c, db["settings"], db["streamers"])["title"]
-                                        for c in clips if c.get("files")})
+                           post_titles=_post_titles(clips, db))
+
+
+def _post_titles(clips, db):
+    """Suggested title per clip - a clip that can't get one just shows its stream title."""
+    out = {}
+    for c in clips:
+        try:
+            if c.get("files"):
+                out[c["files"][0]] = posting.post_text(c, db["settings"], db["streamers"])["title"]
+        except Exception as e:  # noqa: BLE001 - never let one clip break the whole page
+            print(f"title failed for {c.get('files')}: {e}")
+    return out
 
 
 @app.post("/streamers")

@@ -392,7 +392,9 @@ def post_text(clip, settings, streamers, variant=0):
     if quote and quote.lower() not in clean_title.lower():
         lines.append(f"\"{quote}\" - {who} 💀" if display else f"\"{quote}\" 💀")
     else:
-        lines.append(_fill(HOOKS[mood].replace("{in_game}", in_game), display, game))
+        lines.append(HOOKS[mood].replace("{who}'s", "{who}’s").format(who=display or "This streamer", in_game=in_game)
+                     .replace("This streamer’s", "the streamer’s") if "{who}" not in HOOKS[mood][:5]
+                     else HOOKS[mood].format(who=display or "This streamer", in_game=in_game))
     lines += ["", QUESTIONS[mood], ""]
     if name:
         lines.append(f"🎥 Credit: {display} - {profile_url(plat, name)}")
