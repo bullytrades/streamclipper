@@ -251,6 +251,7 @@ class LiveWatcher(threading.Thread):
         self.session_clips = 0
         next_update = 5 * 60
         self.t0 = time.time()
+        self.last_clip = self.t0     # wall time of the last clip (or the start)
         chat_stop = threading.Event()
         self.chat = start_chat(self.platform, self.name, chat_stop, self.log)
         self.buf = deque()           # (path, start_second, loudness array)
@@ -323,15 +324,24 @@ class LiveWatcher(threading.Thread):
         # only look at seconds not checked before, and leave room for the post-peak part
         lo = self.scanned_upto - buf_start
         hi = len(loud) if final else len(loud) - after
+        # chill streams rarely get "loud enough": the longer it goes without a clip, the lower the bar
+        sens, quiet = float(s["sensitivity"]), (now - self.last_clip) / 60
+        if quiet >= 20:
+            sens *= 0.4
+        elif quiet >= 10:
+            sens *= 0.65
+        count = allowed
+        if final and self.session_clips == 0:
+            # the stream ended (or you pressed stop) with nothing clipped yet: take the best moment we still have
+            lo, sens, count = 0, -99, min(allowed, 2)
         if hi <= lo:
             return
         self.scanned_upto = buf_start + hi
         if allowed <= 0:
             return
         taken = [p - buf_start for p in self.peaks]
-        moments = detect.pick_moments(score, audio_z, chat_z, allowed, before, after,
-                                      float(s["sensitivity"]), lo=lo, hi=hi, taken=taken,
-                                      loud=loud)
+        moments = detect.pick_moments(score, audio_z, chat_z, count, before, after,
+                                      sens, lo=lo, hi=hi, taken=taken, loud=loud)
         files = [b[0] for b in self.buf]
         stamp = datetime.fromtimestamp(self.t0).strftime("%Y-%m-%d %H:%M")
         made = []
@@ -344,6 +354,7 @@ class LiveWatcher(threading.Thread):
             self.peaks.append(abs_peak)
             self.recent.append(now)
             self.clips_made += 1
+            self.last_clip = now
             self.session_clips += 1
             made.append({**m, "start": buf_start + m["start"], "end": buf_start + m["end"],
                          "peak": abs_peak, "streamer": self.who, "live": True,
