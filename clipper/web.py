@@ -378,8 +378,10 @@ def live_toggle():
         db["live_on"] = not live.running  # remembered, so it starts again by itself next time
         store.save(db)
     if live.running:
+        recording = live.finishing()
         live.stop()
-        _log("Live watching stopped")
+        _log("Live watching stopped" + (" - finishing the clips from the live you were recording (watch here)…"
+                                        if recording else ""))
     else:
         _log("Live watching started - it will keep going (and start again by itself) until you stop it")
         live.start(log=_log)

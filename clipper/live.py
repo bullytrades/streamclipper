@@ -201,6 +201,10 @@ class LiveWatcher(threading.Thread):
         self.clips_made = 0
 
     def stop(self):
+        if self.status == "recording" and not self.stop_event.is_set():
+            self.status = "finishing clips"
+            self.log(f"⏹ [{self.who}] stopped - making clips from what was recorded. "
+                     "This takes a few minutes: keep StreamClipper open…")
         self.stop_event.set()
 
     def run(self):
@@ -219,7 +223,16 @@ class LiveWatcher(threading.Thread):
                 recorded, reason = self._record(stream)
             except Exception as e:  # noqa: BLE001 - keep the watcher alive
                 recorded, reason = 0, str(e)
+                if self.stop_event.is_set():
+                    self.log(f"❌ [{self.who}] stopping failed: {reason[:200]}")
             if self.stop_event.is_set():
+                n = getattr(self, "session_clips", 0)
+                if n:
+                    self.log(f"✅ [{self.who}] done - {n} clip(s) from this live are in your clip list, ready to post")
+                elif recorded < SEGMENT_SECONDS:
+                    self.log(f"⏹ [{self.who}] stopped after {recorded}s - too short to clip (record at least 1 minute)")
+                else:
+                    self.log(f"⏹ [{self.who}] done - nothing clippable in the last few minutes")
                 break
             if recorded < SEGMENT_SECONDS:
                 fails += 1
@@ -247,7 +260,7 @@ class LiveWatcher(threading.Thread):
                 "-f", "segment", "-segment_format", "matroska", "-segment_time", str(SEGMENT_SECONDS), "-reset_timestamps", "1",
                 str(session / "seg_%05d.mkv")]
         errlog = open(session / "ffmpeg.log", "w+", encoding="utf-8", errors="replace")
-        proc = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=errlog)
+        proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=errlog)
         self.session_clips = 0
         next_update = 5 * 60
         self.t0 = time.time()
@@ -276,14 +289,22 @@ class LiveWatcher(threading.Thread):
                 if proc.poll() is not None:
                     break
                 if self.stop_event.is_set():
-                    proc.terminate()
-                    try:
-                        proc.wait(10)
-                    except subprocess.TimeoutExpired:
-                        proc.kill()
+                    try:  # ask ffmpeg to finish the file properly ("q"), so the last piece isn't broken
+                        proc.stdin.write(b"q")
+                        proc.stdin.close()
+                        proc.wait(15)
+                    except (OSError, ValueError, subprocess.TimeoutExpired):
+                        proc.terminate()
+                        try:
+                            proc.wait(10)
+                        except subprocess.TimeoutExpired:
+                            proc.kill()
                     continue
                 time.sleep(2)
-            self._evaluate(final=True)
+            try:
+                self._evaluate(final=True)
+            except Exception as e:  # noqa: BLE001 - say so instead of failing silently
+                self.log(f"❌ [{self.who}] couldn't make the last clips: {str(e)[:200]}")
             errlog.seek(0)
             errors = [ln.strip() for ln in errlog.read().splitlines() if ln.strip()]
             return self.total, (errors[-1][:160] if errors else "")
@@ -295,7 +316,10 @@ class LiveWatcher(threading.Thread):
             shutil.rmtree(session, ignore_errors=True)
 
     def _add_segment(self, path):
-        loud = detect.audio_loudness(path) if path.stat().st_size > 0 else np.zeros(0)
+        try:
+            loud = detect.audio_loudness(path) if path.stat().st_size > 0 else np.zeros(0)
+        except (subprocess.CalledProcessError, OSError):
+            loud = np.zeros(0)  # unreadable piece (cut off mid-write) - skip it, keep the rest
         if len(loud) == 0:
             path.unlink(missing_ok=True)
             return
@@ -400,7 +424,10 @@ class LiveManager:
             w.stop()
         if wait:
             for w in ws:
-                w.join(timeout=120)
+                w.join(timeout=900)  # captions on a slow PC can take a while
+
+    def finishing(self):
+        return any(w.is_alive() and w.status in ("recording", "finishing clips") for w in self.watchers.values())
 
     def status(self):
         return {f"{p}/{n}": w.status for (p, n), w in self.watchers.items()}
