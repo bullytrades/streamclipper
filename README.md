@@ -151,6 +151,15 @@ and click **Save**. StreamClipper picks it up automatically.
 YouTube also needs a small JavaScript engine called **deno**. It's in `requirements.txt`, so `pip install -r requirements.txt`
 (or the Windows installer) sets it up for you.
 
+## Clip live streams hands-free (PC)
+
+1. Press **🔴 Watch & clip LIVE streams** once. StreamClipper remembers it: next time it opens, it
+   carries on watching by itself until you press **⏹ Stop**.
+2. Tick **Start with Windows** in Settings (and Save). StreamClipper then starts quietly in the
+   background whenever you turn on the PC - no window - and clips your streamers whenever they go live.
+3. Set Windows to not sleep while plugged in (Settings → System → Power → Sleep: Never), or it
+   stops when the PC sleeps.
+
 ## Live mode details
 - Records in 30-second pieces and only keeps the last ~4 minutes on disk, so a 10-hour stream doesn't fill your drive.
 - Each new piece is checked as soon as it's recorded, so a clip appears about 30–60 seconds after the moment.

@@ -3,6 +3,7 @@ import hashlib
 import hmac
 import os
 import re
+import sys
 import time
 import threading
 from collections import deque
@@ -155,6 +156,10 @@ def settings():
             db["settings"][k] = type(default)(float(request.form[k])) if isinstance(default, int) \
                 else type(default)(request.form[k])
     store.save(db)
+    if not HOSTED and sys.platform == "win32":
+        from .app import set_startup
+        if not set_startup(db["settings"].get("start_with_windows", False)):
+            _log("❌ couldn't change 'Start with Windows' - try running Install StreamClipper.bat again")
     return redirect(url_for("index"))
 
 
@@ -354,11 +359,15 @@ def delete_clip():
 
 @app.post("/live")
 def live_toggle():
+    with store._lock:
+        db = store.load()
+        db["live_on"] = not live.running  # remembered, so it starts again by itself next time
+        store.save(db)
     if live.running:
         live.stop()
         _log("Live watching stopped")
     else:
-        _log("Live watching started")
+        _log("Live watching started - it will keep going (and start again by itself) until you stop it")
         live.start(log=_log)
     return redirect(url_for("index"))
 
@@ -426,6 +435,6 @@ def clip_file(name):
 
 def autostart():
     """On a server, start watching live streams as soon as it boots (AUTO_LIVE=1)."""
-    if os.environ.get("AUTO_LIVE") and not live.running:
+    if (os.environ.get("AUTO_LIVE") or store.load().get("live_on")) and not live.running:
         _log("Live watching started automatically")
         live.start(log=_log)

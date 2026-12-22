@@ -74,17 +74,15 @@ def main():
         if _running():
             break
         time.sleep(0.1)
-    if not restarted:
+    from .web import autostart
+    autostart()  # keeps watching live streams if you left it on last time
+    if not restarted and "--background" not in sys.argv:  # started with Windows: no window
         open_window()
     server.join()
 
 
-def make_shortcut():
-    """Create a StreamClipper icon on the desktop (Windows) that starts the app with no console."""
-    if sys.platform != "win32":
-        print("Desktop shortcuts are only set up automatically on Windows.\n"
-              f"Elsewhere run:  python -m clipper app")
-        return 1
+def _shortcut_ps(folder, extra_args=""):
+    """PowerShell that creates StreamClipper.lnk in a special folder ('Desktop' or 'Startup')."""
     pyw = Path(sys.executable).with_name("pythonw.exe")
     target = pyw if pyw.exists() else Path(sys.executable)
     launcher = ROOT / "StreamClipper.pyw"
@@ -93,17 +91,40 @@ def make_shortcut():
     def q(p):  # quote a path for a single-quoted PowerShell string
         return "'" + str(p).replace("'", "''") + "'"
 
-    ps = (
-        "$d=[Environment]::GetFolderPath('Desktop');"
+    return (
+        f"$d=[Environment]::GetFolderPath('{folder}');"
         "$s=(New-Object -ComObject WScript.Shell).CreateShortcut((Join-Path $d 'StreamClipper.lnk'));"
         f"$s.TargetPath={q(target)};"
-        f"$s.Arguments='\"' + {q(launcher)} + '\"';"
+        f"$s.Arguments='\"' + {q(launcher)} + '\"{extra_args}';"
         f"$s.WorkingDirectory={q(ROOT)};"
         f"$s.IconLocation={q(icon)};"
         "$s.Description='StreamClipper - auto clip streams';"
         "$s.Save();"
         "Write-Output (Join-Path $d 'StreamClipper.lnk')"
     )
+
+
+def set_startup(on):
+    """Start StreamClipper in the background (no window) when you log in to Windows - or stop doing that."""
+    if sys.platform != "win32":
+        return True
+    if on:
+        ps = _shortcut_ps("Startup", " --background")
+    else:
+        ps = ("$f=Join-Path ([Environment]::GetFolderPath('Startup')) 'StreamClipper.lnk';"
+              "if (Test-Path $f) { Remove-Item $f }")
+    out = subprocess.run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", ps],
+                         capture_output=True, text=True, creationflags=subprocess.CREATE_NO_WINDOW)
+    return out.returncode == 0
+
+
+def make_shortcut():
+    """Create a StreamClipper icon on the desktop (Windows) that starts the app with no console."""
+    if sys.platform != "win32":
+        print("Desktop shortcuts are only set up automatically on Windows.\n"
+              f"Elsewhere run:  python -m clipper app")
+        return 1
+    ps = _shortcut_ps("Desktop")
     out = subprocess.run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", ps],
                          capture_output=True, text=True)
     if out.returncode != 0:
