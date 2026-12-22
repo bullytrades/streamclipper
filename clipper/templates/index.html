@@ -192,7 +192,7 @@
       <label>Auto captions &amp; titles <input type="checkbox" name="captions" {% if db.settings.captions %}checked{% endif %}></label>
       {% if db.settings.captions and not captions_ok %}<div class="hint">{% if hosted %}Captions only work in the PC
         version (too heavy for this server) - clips here come without captions.{% else %}Captions need one more install
-        on this computer: <code>pip install faster-whisper</code>{% endif %}</div>{% endif %}
+        on this computer: double-click <b>Install StreamClipper.bat</b> in the StreamClipper folder again{% endif %}</div>{% endif %}
       <label>Caption accuracy <select name="caption_model">
         {% for m, label in [('tiny','Fast'), ('base','Balanced'), ('small','Best (slow)')] %}
         <option value="{{ m }}" {% if db.settings.caption_model == m %}selected{% endif %}>{{ label }}</option>{% endfor %}

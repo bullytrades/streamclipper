@@ -38,7 +38,7 @@ def transcribe(media_path, model_size="base", log=print):
     global _warned
     if not available():
         if not _warned:
-            log("  captions off - run: pip install faster-whisper   (to turn on captions & titles)")
+            log("  captions off - to turn on captions & titles, double-click \"Install StreamClipper.bat\" in the StreamClipper folder again")
             _warned = True
         return []
     model = _get_model(model_size)
