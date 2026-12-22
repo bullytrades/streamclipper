@@ -90,6 +90,7 @@ Running more than one channel (say **Blox Highlights** and **LS Highlights**)? S
 - **Switch:** pick a loadout at the top of Settings and click **Switch to this loadout**. New clips use its watermark and hashtags.
 - **Change one:** switch to it, edit, and click **Save settings** (keep the same name).
 - **Game:** titles, descriptions and tags are written for the loadout's game (Roblox, GTA…). Leave it empty and it's guessed from the hashtags (`#gta` → GTA).
+- **Only gameplay** (on by default): Twitch and Kick tell StreamClipper what's being streamed, so Just Chatting or other games are skipped and only your loadout's game gets clipped. For Twitch VODs it uses the game sections of the stream. Where the stream doesn't say (YouTube, TikTok), moments that are clearly just someone talking to the camera are skipped.
 - "Start with Windows", the live check interval and what it learned from your 👍/👎 stay the same for every loadout.
 
 ## Watermark & skipping intros

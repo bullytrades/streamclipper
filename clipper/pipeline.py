@@ -3,7 +3,7 @@ import re
 import time
 from pathlib import Path
 
-from . import detect, fetch, store
+from . import detect, fetch, gameplay, store
 from .cut import cut, finish
 
 
@@ -23,11 +23,35 @@ def process_video(url, streamer="manual", title=None, settings=None, keep_downlo
         video, chat, info = fetch.download(url, log=log)
     title = title or info.get("title") or url
     log(f"  analysing {'audio + chat' if chat else 'audio'}…")
-    moments = detect.find_highlights(video, chat, count=int(s["clips_per_video"]),
+    only_game = bool(s.get("gameplay_only", True))
+    masks = []
+
+    def allowed(n):
+        mask = gameplay.allowed_seconds(info, n, s) if only_game else None
+        masks.append(mask)
+        return mask
+    count = int(s["clips_per_video"])
+    moments = detect.find_highlights(video, chat, count=count * 3 if only_game else count,
                                      before=int(s["clip_before"]), after=int(s["clip_after"]),
                                      sensitivity=float(s["sensitivity"]),
                                      chat_weight=float(s["chat_weight"]),
-                                     skip_ends=bool(s.get("skip_intro_outro", True)))
+                                     skip_ends=bool(s.get("skip_intro_outro", True)), allowed=allowed)
+    mask = masks[0] if masks else None
+    if mask is not None and not mask.any():
+        log("  ⏭ skipped: this stream wasn't gameplay of your loadout's game (e.g. Just Chatting)")
+    if only_game:
+        # best first; when the video doesn't say what was played, look at the picture
+        keep, talking = [], 0
+        for m in sorted(moments, key=lambda m: -m["score"]):
+            if len(keep) >= count:
+                break
+            if mask is None and gameplay.looks_like_talking(video, m["start"], m["end"] - m["start"]):
+                talking += 1
+                continue
+            keep.append(m)
+        if talking:
+            log(f"  ⏭ skipped {talking} moment(s) that looked like just talking, not gameplay")
+        moments = sorted(keep, key=lambda m: m["start"])
     log(f"  found {len(moments)} highlight(s)")
     made = []
     base = f"{_slug(streamer, 20)}_{_slug(title)}"

@@ -115,6 +115,7 @@ def score_series(loud, chat=None, chat_weight=0.55):
     return (1 - w) * audio_z + w * chat_z, audio_z, chat_z
 
 
+NEVER = -1e9  # score of seconds that must not be clipped (not gameplay)
 MAX_CLIP = 60  # seconds - longest a clip may grow when the excitement keeps going
 
 
@@ -147,7 +148,7 @@ def pick_moments(score, audio_z, chat_z, count, before, after, sensitivity,
     max_len = max(MAX_CLIP, 2 * clip_len)  # longer clip settings may also grow longer
     picked = []
     for i in np.argsort(score)[::-1]:
-        if score[i] < sensitivity or len(picked) >= count:
+        if score[i] < sensitivity or score[i] <= NEVER or len(picked) >= count:
             break
         if not (lo <= i < hi) or any(abs(i - p) < clip_len for p in [*picked, *taken]):
             continue
@@ -183,12 +184,16 @@ def intro_outro(n):
 
 
 def find_highlights(video_path, chat_path=None, count=5, before=12, after=18, sensitivity=2.0,
-                    chat_weight=0.55, skip_ends=True):
-    """Return a list of {'start','end','peak','score','reason'} sorted by time."""
+                    chat_weight=0.55, skip_ends=True, allowed=None):
+    """Return a list of {'start','end','peak','score','reason'} sorted by time.
+    `allowed(n)` may return a per-second True/False array: seconds marked False are never clipped."""
     loud = audio_loudness(video_path)
     if len(loud) == 0:
         return []
     score, audio_z, chat_z = score_series(loud, chat_activity(chat_path, len(loud)), chat_weight)
+    mask = allowed(len(loud)) if allowed else None
+    if mask is not None:
+        score = np.where(mask, score, NEVER)
     n = len(loud)
     intro, outro = intro_outro(n) if skip_ends else (0, 0)
     best = []

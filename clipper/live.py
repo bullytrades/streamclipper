@@ -21,7 +21,7 @@ from datetime import datetime
 import numpy as np
 import yt_dlp
 
-from . import detect, store
+from . import detect, gameplay, store
 from .cut import cut_segments, finish
 from .store import DATA_DIR
 
@@ -61,7 +61,8 @@ def get_stream(platform, name):
     if info.get("live_status") not in (None, "is_live") or not info.get("url"):
         return None
     return {"url": info["url"], "headers": info.get("http_headers") or {},
-            "title": info.get("description") or info.get("title") or "live"}
+            "title": info.get("description") or info.get("title") or "live",
+            "category": next(iter(info.get("categories") or []), None)}
 
 
 def _blocked_hint(platform):
@@ -273,6 +274,10 @@ class LiveWatcher(threading.Thread):
         self.peaks = []              # absolute peak seconds already clipped
         self.recent = deque()        # wall times of clips, for the per-hour cap
         self.title = stream["title"]
+        self.game_log = []           # (wall time, True/False/None) - is it gameplay of the loadout's game?
+        self.category = None
+        self._check_category(stream.get("category"))
+        self.next_cat_check = time.time() + 90
         self.status = "recording"
         seg = lambda i: session / f"seg_{i:05d}.mkv"  # noqa: E731
         k = 0
@@ -300,6 +305,9 @@ class LiveWatcher(threading.Thread):
                         except subprocess.TimeoutExpired:
                             proc.kill()
                     continue
+                if time.time() >= self.next_cat_check:
+                    self.next_cat_check = time.time() + 90
+                    self._check_category()
                 time.sleep(2)
             try:
                 self._evaluate(final=True)
@@ -314,6 +322,37 @@ class LiveWatcher(threading.Thread):
             chat_stop.set()
             errlog.close()
             shutil.rmtree(session, ignore_errors=True)
+
+    def _check_category(self, category=None):
+        """Note what the streamer is streaming now, so off-game parts (Just Chatting...) aren't clipped."""
+        s = store.load()["settings"]
+        if self.platform == "twitch":
+            category = gameplay.twitch_category(self.name) or category
+        elif self.platform == "kick" and category is None and self.game_log:
+            stream = get_stream(self.platform, self.name)  # Kick says it in the stream info
+            category = stream and stream.get("category")
+        if not category:
+            if not self.game_log:
+                self.game_log.append((time.time(), None))
+            return
+        ok = gameplay.category_ok(category, s) if s.get("gameplay_only", True) else True
+        if category != self.category:
+            if ok is False:
+                self.log(f"  💬 [{self.who}] is in \"{category}\" - not clipping until they play your game")
+            elif self.category is not None or ok:
+                self.log(f"  🎮 [{self.who}] is playing \"{category}\" - clipping")
+        self.category = category
+        self.game_log.append((time.time(), ok))
+
+    def _game_mask(self, buf_start, n):
+        """Per-second True/False over the buffer: was it gameplay? None when it's not known at all."""
+        if not self.game_log or all(ok is None for _, ok in self.game_log):
+            return None
+        walls = self.t0 + buf_start + np.arange(n)
+        times = np.array([t for t, _ in self.game_log])
+        oks = np.array([ok is not False for _, ok in self.game_log])
+        idx = np.searchsorted(times, walls, side="right") - 1
+        return np.where(idx >= 0, oks[np.clip(idx, 0, None)], oks[0])
 
     def _add_segment(self, path):
         try:
@@ -345,6 +384,10 @@ class LiveWatcher(threading.Thread):
         loud = np.concatenate([b[2] for b in self.buf])
         chat = self.chat.series(self.t0 + buf_start, len(loud))
         score, audio_z, chat_z = detect.score_series(loud, chat, s["chat_weight"])
+        only_game = bool(s.get("gameplay_only", True))
+        mask = self._game_mask(buf_start, len(loud)) if only_game else None
+        if mask is not None:
+            score = np.where(mask, score, detect.NEVER)
         # only look at seconds not checked before, and leave room for the post-peak part
         lo = self.scanned_upto - buf_start
         hi = len(loud) if final else len(loud) - after
@@ -374,6 +417,11 @@ class LiveWatcher(threading.Thread):
             hhmmss = time.strftime("%H:%M:%S", time.gmtime(abs_peak))
             name = f"LIVE_{self.slug}_{datetime.now():%Y%m%d_%H%M%S}"
             plain = cut_segments(files, m["start"], m["end"], name)
+            if only_game and mask is None and gameplay.looks_like_talking(plain):
+                self.peaks.append(abs_peak)  # don't pick it again
+                plain.unlink(missing_ok=True)
+                self.log(f"  ⏭ [{self.who}] skipped a moment at {hhmmss} - looked like just talking, not gameplay")
+                continue
             out, extra = finish(plain, m["peak"] - m["start"], s, log=self.log)
             self.peaks.append(abs_peak)
             self.recent.append(now)
