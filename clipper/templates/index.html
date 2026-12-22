@@ -38,6 +38,7 @@
   li.s { display:flex; justify-content:space-between; align-items:center; padding:6px 0; border-top:1px solid var(--line) }
   .tag { font-size:12px; padding:2px 8px; border-radius:99px; margin-right:6px }
   .twitch { background:#6441a533; color:#b48cff } .tiktok { background:#25f4ee22; color:#6ff } .kick { background:#53fc1822; color:#7f7 } .youtube { background:#ff000022; color:#ff6b6b }
+  .settings .loadout { padding-bottom:12px; margin-bottom:12px; border-bottom:1px solid rgba(255,255,255,.08) }
   .settings label { display:flex; justify-content:space-between; align-items:center; margin:6px 0; color:var(--muted) }
   .settings input[type=number] { width:80px }
   #log { background:#0a0a0d; border-radius:8px; padding:10px; height:180px; overflow:auto; font:12px/1.5 ui-monospace, monospace; color:#b9b9c6; white-space:pre-wrap }
@@ -175,6 +176,15 @@
 
   <div class="card settings">
     <h2>Settings</h2>
+    <form method="post" action="/loadout" class="loadout">
+      <label>🎒 Loadout <select name="name" id="loadoutPick">
+        {% for n in db.loadouts %}<option value="{{ n }}" {% if n == db.loadout %}selected{% endif %}>{{ n }}</option>{% endfor %}
+      </select></label>
+      <div class="row"><button name="action" value="use" style="flex:1">Switch to this loadout</button>
+        {% if db.loadouts|length > 1 %}<button class="ghost" name="action" value="delete"
+          onclick="return confirm('Delete the loadout ' + document.getElementById('loadoutPick').value + '?')">🗑 Delete</button>{% endif %}</div>
+      <div class="hint">Using <b>{{ db.loadout }}</b>. One loadout per channel: its watermark, hashtags and clip settings.</div>
+    </form>
     <form method="post" action="/settings">
       <label>Clips per video <input type="number" name="clips_per_video" min="1" value="{{ db.settings.clips_per_video }}"></label>
       <label>Clip length <select id="clipLen" onchange="setLen(this.value)">
@@ -201,6 +211,8 @@
       <label>Watermark (empty = none) <input type="text" name="watermark" value="{{ db.settings.watermark }}" placeholder="@YourChannel" style="width:150px"></label>
       <label>Hashtags <input type="text" name="hashtags" value="{{ db.settings.hashtags }}" style="width:150px"></label>
       <div class="hint">🧠 Rate clips 👍/👎 and it tunes itself · chat weight {{ db.settings.chat_weight }}</div>
+      <label>Save as loadout <input type="text" name="loadout_name" value="{{ db.loadout }}" maxlength="40" style="width:150px"></label>
+      <div class="hint">Keep the name to update <b>{{ db.loadout }}</b> · type a new name (e.g. LS Highlights) to save these settings as a new loadout.</div>
       <div class="row"><button class="ghost" style="flex:1">Save settings</button></div>
     </form>
   </div>

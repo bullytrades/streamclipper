@@ -155,11 +155,24 @@ def settings():
         elif k in request.form and request.form[k] != "":
             db["settings"][k] = type(default)(float(request.form[k])) if isinstance(default, int) \
                 else type(default)(request.form[k])
+    # saving also updates the active loadout - or creates a new one if a new name was typed
+    store.save_loadout(db, request.form.get("loadout_name", "") or db["loadout"])
     store.save(db)
     if not HOSTED and sys.platform == "win32":
         from .app import set_startup
         if not set_startup(db["settings"].get("start_with_windows", False)):
             _log("❌ couldn't change 'Start with Windows' - try running Install StreamClipper.bat again")
+    return redirect(url_for("index"))
+
+
+@app.post("/loadout")
+def loadout():
+    """Switch to, or delete, a saved settings loadout (one per channel)."""
+    name = request.form.get("name", "")
+    if request.form.get("action") == "delete":
+        store.delete_loadout(name)
+    else:
+        store.use_loadout(name)
     return redirect(url_for("index"))
 
 

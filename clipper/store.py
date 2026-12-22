@@ -28,7 +28,14 @@ DEFAULT_SETTINGS = {
     "live_check_minutes": 2,    # how often offline streamers are checked for going live
 }
 
+# Settings that belong to this computer, not to a channel: loadouts never change these.
+MACHINE_KEYS = {"start_with_windows", "live_check_minutes", "chat_weight"}
+
 _lock = threading.RLock()
+
+
+def loadout_values(settings):
+    return {k: v for k, v in settings.items() if k in DEFAULT_SETTINGS and k not in MACHINE_KEYS}
 
 
 def _empty():
@@ -37,14 +44,18 @@ def _empty():
 
 def load():
     with _lock:
-        if not DB_FILE.exists():
-            return _empty()
-        db = json.loads(DB_FILE.read_text())
+        db = json.loads(DB_FILE.read_text()) if DB_FILE.exists() else _empty()
         db.setdefault("settings", {})
         for k, v in DEFAULT_SETTINGS.items():
             db["settings"].setdefault(k, v)
         for k in ("streamers", "processed", "clips"):
             db.setdefault(k, [])
+        if not db.get("loadouts"):  # first time: today's settings become the first loadout
+            name = (db["settings"].get("channel_name") or "My settings").strip()[:40] or "My settings"
+            db["loadouts"] = {name: loadout_values(db["settings"])}
+            db["loadout"] = name
+        if db.get("loadout") not in db["loadouts"]:
+            db["loadout"] = next(iter(db["loadouts"]))
         return db
 
 
@@ -54,6 +65,36 @@ def save(db):
         tmp = DB_FILE.with_suffix(".tmp")
         tmp.write_text(json.dumps(db, indent=2))
         tmp.replace(DB_FILE)
+
+
+def save_loadout(db, name):
+    """Store the current settings under `name` (new or existing) and make it the active loadout."""
+    name = name.strip()[:40]
+    if name:
+        db["loadouts"][name] = loadout_values(db["settings"])
+        db["loadout"] = name
+
+
+def use_loadout(name):
+    with _lock:
+        db = load()
+        if name in db["loadouts"]:
+            db["settings"].update(db["loadouts"][name])
+            db["loadout"] = name
+            save(db)
+        return db
+
+
+def delete_loadout(name):
+    with _lock:
+        db = load()
+        if name in db["loadouts"] and len(db["loadouts"]) > 1:
+            del db["loadouts"][name]
+            if db["loadout"] == name:
+                db["loadout"] = next(iter(db["loadouts"]))
+                db["settings"].update(db["loadouts"][db["loadout"]])
+            save(db)
+        return db
 
 
 def parse_streamer(text, platform=None):

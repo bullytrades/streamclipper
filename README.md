@@ -84,6 +84,13 @@ Open http://localhost:5000, then:
 - **Clip a single video**: paste any VOD, Kick video or TikTok URL.
 - Watch, download or delete clips. Files are saved in `data/clips/`.
 
+## Loadouts: settings for each channel
+Running more than one channel (say **Blox Highlights** and **LS Highlights**)? Save your settings as a **loadout** for each one.
+- **Make one:** in ⚙️ Settings set the watermark, channel name, hashtags and clip settings, type a name in **Save as loadout** and click **Save settings**.
+- **Switch:** pick a loadout at the top of Settings and click **Switch to this loadout**. New clips use its watermark and hashtags.
+- **Change one:** switch to it, edit, and click **Save settings** (keep the same name).
+- "Start with Windows", the live check interval and what it learned from your 👍/👎 stay the same for every loadout.
+
 ## Watermark & skipping intros
 
 - **Watermark** (Settings): your @handle is put on every new clip (top-right on normal clips, above the
