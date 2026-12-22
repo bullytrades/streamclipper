@@ -23,6 +23,7 @@ DEFAULT_SETTINGS = {
     "skip_intro_outro": True,   # never clip the first/last bit of a video (intros, outros, end credits)
     "watermark": "@BloxHighlights1",  # shown on every clip; empty = no watermark
     "channel_name": "Blox Highlights",  # used in the ready-made video descriptions
+    "main_game": "",            # the channel's game (Roblox, GTA...) for titles & tags; empty = guess from hashtags
     "hashtags": "#roblox #funny #gaming #clips #shorts",
     "live_clips_per_hour": 8,   # cap on clips made from a live stream per hour
     "live_check_minutes": 2,    # how often offline streamers are checked for going live
@@ -79,7 +80,8 @@ def use_loadout(name):
     with _lock:
         db = load()
         if name in db["loadouts"]:
-            db["settings"].update(db["loadouts"][name])
+            # settings a loadout was saved without (added in a later update) go back to their defaults
+            db["settings"].update({**loadout_values(DEFAULT_SETTINGS), **db["loadouts"][name]})
             db["loadout"] = name
             save(db)
         return db

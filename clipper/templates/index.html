@@ -208,6 +208,7 @@
         <option value="{{ m }}" {% if db.settings.caption_model == m %}selected{% endif %}>{{ label }}</option>{% endfor %}
       </select></label>
       <label>Channel name <input type="text" name="channel_name" value="{{ db.settings.channel_name }}" style="width:150px"></label>
+      <label>Game (e.g. Roblox, GTA) <input type="text" name="main_game" value="{{ db.settings.main_game }}" placeholder="auto: {{ main_game or 'any game' }}" maxlength="30" style="width:150px"></label>
       <label>Watermark (empty = none) <input type="text" name="watermark" value="{{ db.settings.watermark }}" placeholder="@YourChannel" style="width:150px"></label>
       <label>Hashtags <input type="text" name="hashtags" value="{{ db.settings.hashtags }}" style="width:150px"></label>
       <div class="hint">🧠 Rate clips 👍/👎 and it tunes itself · chat weight {{ db.settings.chat_weight }}</div>

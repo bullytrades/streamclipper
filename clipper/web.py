@@ -96,7 +96,8 @@ def index():
                            captions_ok=captions_available(), cookies=fetch.cookies_path(),
                            secret_cookies=fetch.cookies_path() == fetch.SECRET_COOKIES,
                            error=request.args.get("error"),
-                           post_titles=_post_titles(clips, db))
+                           post_titles=_post_titles(clips, db),
+                           main_game=posting.channel_game({**db["settings"], "main_game": ""}))
 
 
 def _post_titles(clips, db):
@@ -150,7 +151,7 @@ def settings():
     for k, default in store.DEFAULT_SETTINGS.items():
         if isinstance(default, bool):
             db["settings"][k] = k in request.form
-        elif k == "watermark" and k in request.form:
+        elif k in ("watermark", "main_game") and k in request.form:
             db["settings"][k] = request.form[k].strip()[:40]
         elif k in request.form and request.form[k] != "":
             db["settings"][k] = type(default)(float(request.form[k])) if isinstance(default, int) \

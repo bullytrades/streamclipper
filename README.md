@@ -89,6 +89,7 @@ Running more than one channel (say **Blox Highlights** and **LS Highlights**)? S
 - **Make one:** in ⚙️ Settings set the watermark, channel name, hashtags and clip settings, type a name in **Save as loadout** and click **Save settings**.
 - **Switch:** pick a loadout at the top of Settings and click **Switch to this loadout**. New clips use its watermark and hashtags.
 - **Change one:** switch to it, edit, and click **Save settings** (keep the same name).
+- **Game:** titles, descriptions and tags are written for the loadout's game (Roblox, GTA…). Leave it empty and it's guessed from the hashtags (`#gta` → GTA).
 - "Start with Windows", the live check interval and what it learned from your 👍/👎 stay the same for every loadout.
 
 ## Watermark & skipping intros

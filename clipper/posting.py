@@ -17,7 +17,7 @@ TIKTOK_MAX = 2200     # TikTok caption limit
 
 PLATFORM_NAMES = {"twitch": "Twitch", "youtube": "YouTube", "tiktok": "TikTok", "kick": "Kick"}
 
-# Roblox experiences people search for (longest names first so "Blox Fruits" beats "Fruits").
+# Roblox experiences people search for (used for Roblox channels) (longest names first so "Blox Fruits" beats "Fruits").
 GAMES = sorted([
     "99 Nights in the Forest", "Grow a Garden", "Steal a Brainrot", "Dress to Impress", "Blox Fruits",
     "Adopt Me", "Brookhaven", "Doors", "Pressure", "Murder Mystery 2", "MM2", "Arsenal", "Jailbreak",
@@ -55,7 +55,7 @@ TOPICS = [
     (["admin", "admin abuse", "admin commands"], ["{who} met an ADMIN{in_game} 😳", "ADMIN ABUSE gone wrong 💀"]),
     (["banned", "ban me", "get banned"], ["{who} almost got BANNED 💀", "This is how you get BANNED{in_game} 😭"]),
     (["robux"], ["{who} spent HOW much Robux?! 💸", "This cost {who} SO much Robux 😭"]),
-    (["pay to win", "pay-to-win"], ["Roblox is SO pay to win 💀", "{who} found the most pay to win game 💸"]),
+    (["pay to win", "pay-to-win"], ["{fam} is SO pay to win 💀", "{who} found the most pay to win game 💸"]),
     (["dead game"], ["{the_game} is officially DEAD 💀", "RIP{game_name} 🪦"]),
     (["award"], ["{who} gave out the WORST award 🏆💀", "And the award goes to… 🏆😂"]),
     (["glitch", "bug", "glitched"], ["{who} found a CRAZY glitch{in_game} 🤯", "This glitch broke the game 💀"]),
@@ -64,7 +64,10 @@ TOPICS = [
     (["noob"], ["{who} pretended to be a NOOB 😂", "Noob vs Pro{in_game} 💀"]),
     (["1v1", "one v one"], ["{who} got 1v1'd{in_game} 🔥", "The CRAZIEST 1v1{in_game} 😱"]),
     (["trade", "trading", "traded"], ["{who}'s CRAZIEST trade{in_game} 🤑", "Was this trade a W or L? 🤔"]),
-    (["rizz"], ["{who}'s rizz is CRAZY 💀", "Roblox rizz gone WRONG 😭"]),
+    (["rizz"], ["{who}'s rizz is CRAZY 💀", "{fam} rizz gone WRONG 😭"]),
+    (["the cops", "police", "cops", "pd", "pursuit"], ["{who} vs the ENTIRE police force 🚔💀", "{who} tried to outrun the cops{in_game} 🚔😭"]),
+    (["heist", "robbery", "rob the", "robbing"], ["{who}'s heist went HORRIBLY wrong 💰💀", "The WORST robbery ever{in_game} 💰😭"]),
+    (["crashed", "car crash", "crash"], ["{who} crashed SO hard 💥😭", "That crash was NOT okay{in_game} 💥💀"]),
     (["lag", "lagging"], ["LAG ruined this for {who} 😭", "The worst lag ever{in_game} 💀"]),
     (["first time"], ["{who} plays{in_game} for the FIRST time 😂", "First time{in_game} gone WRONG 💀"]),
     (["promise not to die", "not going to die", "i won't die"], ["\"I promise not to die\" 💀", "{who} promised not to die… 💀"]),
@@ -158,9 +161,30 @@ def _said(clip):
     return " ".join([clip.get("quote") or "", clip.get("transcript") or ""]).lower()
 
 
+def channel_game(settings):
+    """The game a channel is about ('Roblox', 'GTA', ...): the loadout's Game setting, else guessed from its
+    hashtags and channel name. '' = a general gaming channel."""
+    settings = settings or {}
+    g = (settings.get("main_game") or "").strip()
+    if g:
+        return "GTA" if re.fullmatch(r"(?i)gta\s*(5|v|online)?|grand theft auto.*", g) else g
+    text = " ".join([settings.get("hashtags") or "", settings.get("channel_name") or ""]).lower()
+    if re.search(r"gta|grandtheft|los ?santos|fivem|nopixel|\bls\b", text):
+        return "GTA"
+    if "roblox" in text or "blox" in text:
+        return "Roblox"
+    return ""
+
+
 def find_game(clip, settings):
-    """The game being played: from the stream title, else from what was said, else 'Roblox' for a Roblox channel."""
+    """The game being played: from the stream title, else from what was said, else the channel's game."""
     title = re.sub(r"^🔴 LIVE [^·]*· ", "", clip.get("title") or "").lower()
+    fam = channel_game(settings)
+    if fam and fam != "Roblox":  # GTA (or any non-Roblox) channel: only tell GTA RP apart from the rest
+        if fam == "GTA" and any(_has(t, w) for t in (title, _said(clip))
+                                for w in ("rp", "roleplay", "role play", "nopixel", "fivem")):
+            return "GTA RP"
+        return fam
     for text in (title, _said(clip)):
         for g in GAMES:
             if _has(text, g.lower()):
@@ -169,7 +193,7 @@ def find_game(clip, settings):
     for g, hints in GAME_HINTS.items():
         if sum(_has(said, h) for h in hints) >= 1 and ("roblox" in title or g == "Murder Mystery 2"):
             return g
-    if "roblox" in title or "roblox" in _said(clip) or "roblox" in (settings.get("hashtags") or "").lower():
+    if fam == "Roblox" or "roblox" in title or "roblox" in _said(clip):
         return "Roblox"
     return None
 
@@ -260,39 +284,39 @@ def _pick(options, clip, variant):
     return options[(seed + variant) % len(options)]
 
 
-def _fill(template, who, game):
-    in_game = f" in {game}" if game and game != "Roblox" else ""
+def _fill(template, who, game, fam=""):
+    in_game = f" in {game}" if game and game != fam else ""
     t = template.replace("{who}'s", "{who}’s")
     if who is None:  # unknown streamer: "Bro was NOT ready" reads naturally on Shorts
         if "{who}" in t and not t.startswith("{who}"):
             return None  # "This scared Bro SO bad" doesn't - skip those
         t = t.replace("{who}’s", "Bro’s").replace("{who}", "Bro")
-    specific = game if game and game != "Roblox" else ""
+    specific = game if game and game != fam else ""
     return t.format(who=who or "Bro", in_game=in_game, game_name=f" {specific}" if specific else "",
-                    the_game=specific or "This Roblox game")
+                    the_game=specific or (f"This {fam} game" if fam else "This game"), fam=fam or "Gaming")
 
 
 def title_options(clip, display, settings=None):
     """Every title idea for a clip, best first."""
     settings = settings or {}
-    mood, game = find_mood(clip), find_game(clip, settings)
+    mood, game, fam = find_mood(clip), find_game(clip, settings), channel_game(settings)
     emoji = {"scared": "😱", "rage": "😡", "win": "🔥", "fail": "💀"}.get(mood, "😂")
-    options = [_fill(t, display, game) for t in find_topic(clip)]
-    if "{game_name}" in " ".join(find_topic(clip)) and not (game and game != "Roblox"):
+    options = [_fill(t, display, game, fam) for t in find_topic(clip)]
+    if "{game_name}" in " ".join(find_topic(clip)) and not (game and game != fam):
         options = [o for o in options if o and "RIP 🪦" not in o]
     quote = best_quote(clip)
     if quote:
         options.append(f"\"{quote}\" {emoji}")
     pool = list(MOOD_TITLES[mood])
     writer.rng_for(clip).shuffle(pool)
-    options += [_fill(t, display, game) for t in pool]
+    options += [_fill(t, display, game, fam) for t in pool]
     options = [o for o in options if o]
     if quote and display:
         options.append(f"{display}: \"{quote}\" {emoji}")
     # name the game when we know it and it isn't in the title yet
     out = []
     for o in options:
-        if game and game != "Roblox" and not _has(o.lower(), game.lower()) and len(o) < 60:
+        if game and game != fam and not _has(o.lower(), game.lower()) and len(o) < 60:
             m = EMOJI_END.match(o)
             o = f"{m.group(1)} in {game}{m.group(2)}" if m and '"' not in o else o + f" | {game}"
         out.append(o)
@@ -305,10 +329,11 @@ EMOJI_END = re.compile(r"^(.*?)(\s*[\U0001F000-\U0001FFFF\u2600-\u27BF]+)$")
 def make_title(clip, display, vertical, settings=None, variant=0):
     options = title_options(clip, display, settings)
     base = options[variant % len(options)]
-    game = find_game(clip, settings or {})
+    game, fam = find_game(clip, settings or {}), channel_game(settings)
     tags = []
-    if game and "roblox" not in base.lower() and (game == "Roblox" or game in GAMES):
-        tags.append("#roblox")
+    main = fam or ("Roblox" if game == "Roblox" or game in GAMES else "")
+    if game and main and main.lower().replace(" ", "") not in base.lower().replace(" ", ""):
+        tags.append(_tag(main))
     if vertical and (clip.get("end", 0) - clip.get("start", 0)) <= 180:  # Shorts can be up to 3 minutes
         tags.append("#shorts")
     return _trim(f"{base} {' '.join(tags)}".strip(), TITLE_MAX)
@@ -340,15 +365,17 @@ def long_text(video, settings, streamers, variant=0):
     names = [c[2] for c in credits]
     games = [find_game(db_clips.get(p["file"], {}), settings) for p in parts]
     games = [g for g in games if g]
-    game = max(set(games), key=games.count) if games else "Roblox"
-    if game != "Roblox" and games.count(game) < len(parts):  # only name a game if every clip is from it
-        game = "Roblox"
+    fam = channel_game(settings)
+    base = fam or "Gaming"
+    game = max(set(games), key=games.count) if games else base
+    if game != base and games.count(game) < len(parts):  # only name a game if every clip is from it
+        game = base
     by = f" ft. {', '.join(names[:2])}" if 1 <= len(names) <= 2 else ""
     title = _pick(LONG_TITLES, video, variant).format(n=len(parts), game=game, by=by)
     title = _trim(title, TITLE_MAX)
     channel = (settings.get("channel_name") or "").strip()
     tags = [t for t in (settings.get("hashtags") or "").split() if t.startswith("#") and t.lower() != "#shorts"]
-    tags = list(dict.fromkeys(tags + [_tag(n) for _, n, _ in credits][:5] + ([_tag(game)] if game != "Roblox" else [])
+    tags = list(dict.fromkeys(tags + [_tag(n) for _, n, _ in credits][:5] + [_tag(game)]
                               + ["#compilation", "#funnymoments"]))
 
     lines = [f"The funniest {game} moments{' from ' + ', '.join(names[:3]) if names else ''} in one video 😂",
@@ -363,14 +390,14 @@ def long_text(video, settings, streamers, variant=0):
             lines.append(f"• {display}: {profile_url(plat, name)}")
         lines.append("")
     if channel:
-        lines.append(f"🔔 Subscribe to {channel} for the funniest Roblox clips every day!")
+        lines.append(f"🔔 Subscribe to {channel} for the funniest {fam + ' ' if fam else ''}clips every day!")
     lines.append("👍 Like if you laughed at least once & comment who we should clip next!")
     keywords = [f"{game} funny moments", f"{game} compilation"]
-    keywords += ["roblox funny moments", "roblox compilation"] if game != "Roblox" else []
+    keywords += [f"{fam} funny moments", f"{fam} compilation"] if fam and game != fam else []
     keywords += [f"{n} funny moments" for n in names[:3]]
     lines += ["", "All clips belong to their original creators.", "", " ".join(tags[:8])]
-    tag_words = list(dict.fromkeys(k.lower() for k in keywords + [game, "roblox", "funny moments", "compilation"]
-                                   + names + ([channel] if channel else [])))
+    tag_words = list(dict.fromkeys(k.lower() for k in keywords + [game, fam, "funny moments", "compilation"]
+                                   + names + ([channel] if channel else []) if k))
     return {"title": title, "description": "\n".join(lines).strip(),
             "caption": _trim(f"{title} {' '.join(tags)} #fyp", TIKTOK_MAX),
             "tags": ", ".join(tag_words)[:480],
@@ -386,23 +413,23 @@ def post_text(clip, settings, streamers, variant=0):
     vertical_file = next((f for f in files if "vertical" in f), None)
     file = vertical_file or (files[0] if files else None)
     channel = (settings.get("channel_name") or "").strip()
-    mood, game = find_mood(clip), find_game(clip, settings)
+    mood, game, fam = find_mood(clip), find_game(clip, settings), channel_game(settings)
     title = make_title(clip, display, bool(vertical_file), settings, variant)
     clean_title = re.sub(r"\s*#\w+", "", title).strip()
 
-    core = ["#roblox"] if game else []
-    if game and game != "Roblox":
+    core = [_tag(fam)] if fam else (["#roblox"] if game == "Roblox" else [])
+    if game and game != fam:
         core.append(_tag(game))
     if vertical_file:
         core.append("#shorts")
     if name:
         core.append(_tag(display or name))
     user_tags = [t for t in (settings.get("hashtags") or "").split() if t.startswith("#")]
-    tags = writer.hashtags(core, mood, user_tags, clip, variant)
+    tags = writer.hashtags(core, mood, user_tags, clip, variant, fam=fam)
     quote = best_quote(clip, max_words=20)  # the description has room for a longer line
     url = profile_url(plat, name) if name else None
     description = writer.description(
-        clip, display=display, game=game, mood=mood, topic=find_topic_key(clip), quote=quote,
+        clip, display=display, game=game, fam=fam, mood=mood, topic=find_topic_key(clip), quote=quote,
         title=clean_title, url=url, platform=PLATFORM_NAMES.get(plat, plat or ""), channel=channel,
         tags=tags, variant=variant)
     caption = writer.tiktok_caption(clip, title=clean_title, quote=best_quote(clip), mood=mood, tags=tags,
@@ -412,10 +439,12 @@ def post_text(clip, settings, streamers, variant=0):
     keywords = []
     if display:
         keywords += [f"{display} funny moments", f"{display} clips", display]
+    word = (fam or "gaming").lower()
     if game:
-        keywords += [f"{game} funny moments", f"{game} moments", "roblox funny moments", "roblox", game]
-    keywords += [{"scared": "roblox scary moments", "rage": "roblox rage", "win": "roblox clutch",
-                  "fail": "roblox fails"}.get(mood, "roblox funny"), "roblox shorts", "funny moments"]
+        keywords += [f"{game} funny moments", f"{game} moments", f"{word} funny moments", game]
+        keywords += [fam] if fam else []
+    keywords += [{"scared": f"{word} scary moments", "rage": f"{word} rage", "win": f"{word} clutch",
+                  "fail": f"{word} fails"}.get(mood, f"{word} funny"), f"{word} shorts", "funny moments"]
     if channel:
         keywords.append(channel)
     tag_words = list(dict.fromkeys(k.lower() for k in keywords))

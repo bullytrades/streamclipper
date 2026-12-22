@@ -88,8 +88,8 @@ TOPIC_HOOKS = {
     "admin": ["{who} met an admin and things got weird 😳", "Admin abuse at its finest 💀"],
     "banned": ["{who} was THIS close to getting banned 💀", "Is this bannable? Asking for {who} 😭"],
     "robux": ["{who} spent HOW much Robux on this?! 💸", "{who}'s Robux balance after this: 📉"],
-    "pay to win": ["Roblox is getting more pay to win every day 💸💀", "When your wallet is the real skill 💸"],
-    "dead game": ["Some Roblox games just didn't make it 🪦", "Pour one out for this game 🪦💀"],
+    "pay to win": ["{fam} is getting more pay to win every day 💸💀", "When your wallet is the real skill 💸"],
+    "dead game": ["Some games just didn't make it 🪦", "Pour one out for this game 🪦💀"],
     "award": ["And the award goes to… 🏆😂", "{who} handing out awards nobody wanted 🏆💀"],
     "glitch": ["{who} found a glitch that broke the game 🤯", "This glitch should NOT exist{game_in} 💀"],
     "secret": ["{who} found a secret most players never see 🤫", "99% of players don't know about this{game_in} 🤫"],
@@ -97,7 +97,11 @@ TOPIC_HOOKS = {
     "noob": ["{who} played like a noob… or did they? 😏", "Noob or pro? You decide 👀"],
     "1v1": ["The 1v1 nobody expected{game_in} 🔥", "{who} got called out for a 1v1 and this happened 😱"],
     "trade": ["Was this trade a W or an L? 🤔", "{who}'s trading skills are… something 💀"],
-    "rizz": ["{who}'s rizz is on another level 💀", "Roblox rizz gone completely wrong 😭"],
+    "rizz": ["{who}'s rizz is on another level 💀", "{fam} rizz gone completely wrong 😭"],
+    "the cops": ["{who} vs the cops — place your bets 🚔💀", "Nobody runs from the cops like {who} 🚔😂",
+                 "The police were NOT ready for {who} 🚔"],
+    "heist": ["{who} planned the perfect heist… almost 💰💀", "This heist went south FAST 💰😭"],
+    "crashed": ["{who} drives like this every day 💥😂", "Seatbelts would not have saved {who} here 💥💀"],
     "lag": ["LAG ruined everything for {who} 😭", "When the lag hits at the WORST moment 💀"],
     "first time": ["{who} trying{game_in_short} for the first time 😂", "First time{game_in}… it shows 💀"],
     "promise not to die": ["Famous last words 💀", "{who} promised. {who} lied 💀"],
@@ -115,10 +119,10 @@ QUOTE_LINES = [
 
 GAME_LINES = [
     "🎮 Game: {game}",
-    "🎮 Playing {game} on Roblox",
+    "🎮 Playing {game} on {fam}",
     "{game} never fails to deliver 😂",
     "{game} moments hit different 💀",
-    "🎮 {game} | Roblox",
+    "🎮 {game} | {fam}",
 ]
 
 QUESTIONS = {
@@ -172,16 +176,17 @@ DISCLAIMERS = [
     "All rights belong to the original creator.",
     "Credit to the original creator - all rights reserved to them.",
 ]
+# {f} = the channel's game as a tag word: roblox, gta, ... (gaming for a general channel)
 EXTRA_TAGS = {
-    "scared": ["#robloxhorror", "#scary", "#jumpscare", "#horrorgaming"],
-    "rage": ["#rage", "#robloxrage", "#gamerrage", "#funnyrage"],
-    "win": ["#clutch", "#robloxpro", "#epicwin", "#gg"],
-    "fail": ["#fail", "#robloxfails", "#epicfail", "#funnyfails"],
-    "funny": ["#funny", "#robloxfunny", "#funnymoments", "#lol"],
+    "scared": ["#{f}horror", "#scary", "#jumpscare", "#horrorgaming"],
+    "rage": ["#rage", "#{f}rage", "#gamerrage", "#funnyrage"],
+    "win": ["#clutch", "#{f}pro", "#epicwin", "#gg"],
+    "fail": ["#fail", "#{f}fails", "#epicfail", "#funnyfails"],
+    "funny": ["#funny", "#{f}funny", "#funnymoments", "#lol"],
     "chat": ["#twitchchat", "#streamer", "#funnymoments", "#viral"],
-    "hype": ["#viral", "#robloxclips", "#funnymoments", "#streamer"],
+    "hype": ["#viral", "#{f}clips", "#funnymoments", "#streamer"],
 }
-SHARED_TAGS = ["#robloxshorts", "#robloxclips", "#robloxmemes", "#gaming", "#gamingclips", "#streamerclips"]
+SHARED_TAGS = ["#{f}shorts", "#{f}clips", "#{f}memes", "#gaming", "#gamingclips", "#streamerclips"]
 TIKTOK_FYP = ["#fyp #foryou", "#fyp #viral", "#foryoupage #fyp", "#fyp #foryou #viral"]
 
 
@@ -203,23 +208,27 @@ def _fill(template, ctx):
     return text[0].upper() + text[1:] if text else text
 
 
-def context(display, game, rng):
-    """Words the templates fill in. An unknown streamer becomes 'Bro' / 'This streamer' / 'This player'."""
-    who = display or rng.choice(["Bro", "This streamer", "This player"])
-    specific = game if game and game != "Roblox" else ""
+def context(display, game, rng, fam="Roblox"):
+    """Words the templates fill in. An unknown streamer becomes 'Bro' / 'This streamer' / 'This player'.
+    `fam` is the channel's game (Roblox, GTA...); `game` the more specific one when known (Doors, GTA RP...)."""
+    who = display or rng.choice(["Bro", "this streamer", "this player"])  # capitalised when it starts a line
+    specific = game if game and game != fam else ""
+    main = specific or fam or "the game"
     return {
         "who": who,
-        "game": specific or "Roblox",
-        "game_short": specific or "Roblox",
-        "game_title": specific or "Roblox",
-        "game_in": f" in {specific}" if specific else (" in Roblox" if game else ""),
-        "game_in_short": f" {specific}" if specific else (" Roblox" if game else " the game"),
+        "fam": fam or "Gaming",
+        "game": main,
+        "game_short": main,
+        "game_title": main[0].upper() + main[1:],
+        "game_in": f" in {specific}" if specific else (f" in {fam}" if game and fam else ""),
+        "game_in_short": f" {specific}" if specific else (f" {fam}" if game and fam else " the game"),
     }
 
 
-def description(clip, *, display, game, mood, topic, quote, title, url, platform, channel, tags, variant=0):
+def description(clip, *, display, game, mood, topic, quote, title, url, platform, channel, tags, variant=0,
+                fam="Roblox"):
     rng = rng_for(clip, variant)
-    ctx = context(display, game, rng)
+    ctx = context(display, game, rng, fam)
 
     # opening: what was said, the topic, or the kind of moment - whichever fits best, mixed up
     openers = []
@@ -233,7 +242,8 @@ def description(clip, *, display, game, mood, topic, quote, title, url, platform
     if rng.random() < 0.45:  # sometimes a second line from the kind of moment
         second = _fill(rng.choice([h for h in HOOKS[mood] if _fill(h, ctx) != hook]), ctx)
 
-    game_line = _fill(rng.choice(GAME_LINES), ctx) if game and game != "Roblox" and rng.random() < 0.6 else ""
+    lines = [g for g in GAME_LINES if "{fam}" not in g or (fam and fam.lower() not in (game or "").lower())]
+    game_line = _fill(rng.choice(lines), ctx) if game and game != fam and rng.random() < 0.6 else ""
     question = rng.choice(QUESTIONS[mood])
 
     credit = []
@@ -248,7 +258,7 @@ def description(clip, *, display, game, mood, topic, quote, title, url, platform
         credit.append(rng.choice(SOURCES).replace("{src}", src))
 
     cta = []
-    kind = "Roblox " if game else ""
+    kind = f"{fam} " if fam and game else ""
     if channel:
         cta.append(_fill(rng.choice(SUBSCRIBE), {**ctx, "channel": channel, "kind": kind}))
     like = rng.choice(LIKES)
@@ -265,10 +275,13 @@ def description(clip, *, display, game, mood, topic, quote, title, url, platform
     return "\n\n".join("\n".join(b) for b in blocks if b and any(b)).strip()
 
 
-def hashtags(core, mood, user_tags, variant_clip, variant=0, limit=8):
+def hashtags(core, mood, user_tags, variant_clip, variant=0, limit=8, fam="Roblox"):
     """Most relevant first (YouTube shows the first 3 above the title), plus a few that change per clip."""
     rng = rng_for(variant_clip, variant + 101)
-    extra = rng.sample(EXTRA_TAGS[mood], 2) + rng.sample(SHARED_TAGS, 2)
+    f = re.sub(r"[^0-9a-z]", "", (fam or "gaming").lower()) or "gaming"
+    tag_mood = "hype" if mood == "scared" and f != "roblox" else mood  # horror tags only fit Roblox horror games
+    extra = [t.replace("{f}", f) for t in rng.sample(EXTRA_TAGS[tag_mood], 2) + rng.sample(SHARED_TAGS, 2)]
+    extra = [t for t in extra if t != "#gaminggaming"]
     tags = [t.lower() for t in core + extra + list(user_tags) if t]
     return list(dict.fromkeys(tags))[:limit]
 
