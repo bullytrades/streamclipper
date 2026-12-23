@@ -263,7 +263,7 @@
         <form method="post" action="/clips/rate" class="rate"><input type="hidden" name="file" value="{{ c.files[0] }}">
           <input type="hidden" name="r" value="{{ r }}"><button class="{{ 'on' if c.rating == r }}">{{ icon }}</button></form>
       {% endfor %}
-      <form method="post" action="/clips/delete" style="display:inline"><input type="hidden" name="file" value="{{ c.files[0] }}"><button class="x">delete</button></form>
+      <form method="post" action="/clips/delete" style="display:inline" onsubmit="delClip(this); return false"><input type="hidden" name="file" value="{{ c.files[0] }}"><button class="x">delete</button></form>
       </div>
     </div>
   {% endfor %}
@@ -334,6 +334,19 @@ async function doUpdate() {
   alert('StreamClipper updated - please open it again from your desktop icon.');
 }
 {% endif %}
+async function delClip(form) {
+  // stop the preview first, so Windows lets go of the video file, then delete without reloading the page
+  const card = form.closest('.clip') || form.parentElement.parentElement;
+  card.querySelectorAll('video').forEach(v => { v.pause(); v.removeAttribute('src'); v.load(); });
+  const btn = form.querySelector('button'); btn.disabled = true; btn.textContent = '…';
+  try {
+    const r = await fetch('/clips/delete', {method: 'POST', body: new FormData(form), headers: {'X-Requested-With': 'fetch'}});
+    if (!r.ok) throw new Error(r.status);
+    card.style.transition = 'opacity .25s'; card.style.opacity = '0'; setTimeout(() => card.remove(), 260);
+    lastClips = -1;  // the clip count went down: don't reload for that
+  } catch (e) { btn.disabled = false; btn.textContent = 'delete'; toast('Couldn\'t delete - try again'); }
+  return false;
+}
 function upGo(form) {
   const b = form.querySelector('button'); b.disabled = true; b.textContent = '⏳ Uploading… keep this page open';
 }

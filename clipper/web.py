@@ -361,15 +361,57 @@ def restore():
     return jsonify(restored=n)
 
 
+PENDING_DELETE = store.DATA_DIR / "delete_later.txt"
+
+
+def _remove_file(path):
+    """Delete a clip file. On Windows a file the browser is still playing can't be deleted yet:
+    it's put on a list and deleted a bit later instead of showing an error."""
+    for i in range(4):
+        try:
+            path.unlink(missing_ok=True)
+            return True
+        except PermissionError:
+            time.sleep(0.25 * (i + 1))
+        except OSError:
+            break
+    with open(PENDING_DELETE, "a", encoding="utf-8") as f:
+        f.write(path.name + "\n")
+    return False
+
+
+def _delete_pending():
+    """Try again to delete files that were still in use."""
+    if not PENDING_DELETE.exists():
+        return
+    left = []
+    for name in dict.fromkeys(PENDING_DELETE.read_text(encoding="utf-8").split()):
+        try:
+            (CLIPS_DIR / name).unlink(missing_ok=True)
+        except OSError:
+            left.append(name)
+    if left:
+        PENDING_DELETE.write_text("\n".join(left) + "\n", encoding="utf-8")
+    else:
+        PENDING_DELETE.unlink(missing_ok=True)
+
+
 @app.post("/clips/delete")
 def delete_clip():
-    db = store.load()
-    target = request.form["file"]
-    for c in [c for c in db["clips"] if target in c["files"]]:
+    target = request.form.get("file", "")
+    with store._lock:  # a live clip being saved at the same moment must not undo the delete
+        db = store.load()
+        gone = [c for c in db["clips"] if target in c["files"]]
+        for c in gone:
+            db["clips"].remove(c)
+        store.save(db)
+    for c in gone:
         for f in c["files"]:
-            (CLIPS_DIR / f).unlink(missing_ok=True)
-        db["clips"].remove(c)
-    store.save(db)
+            if f and "/" not in f and "\\" not in f:
+                _remove_file(CLIPS_DIR / f)
+    threading.Timer(20, _delete_pending).start()
+    if request.headers.get("X-Requested-With") == "fetch":
+        return jsonify(ok=True)
     return redirect(url_for("index"))
 
 
@@ -448,7 +490,21 @@ def manifest():
 
 @app.get("/clips/<path:name>")
 def clip_file(name):
+    if PENDING_DELETE.exists() and name in PENDING_DELETE.read_text(encoding="utf-8").split():
+        return "deleted", 404
     return send_from_directory(CLIPS_DIR, name)
+
+
+def _cleanup_loop():
+    while True:
+        try:
+            _delete_pending()
+        except Exception:  # noqa: BLE001
+            pass
+        time.sleep(300)
+
+
+threading.Thread(target=_cleanup_loop, daemon=True).start()
 
 
 def autostart():

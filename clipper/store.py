@@ -3,6 +3,7 @@ import json
 import os
 import re
 import threading
+import time
 from pathlib import Path
 
 DATA_DIR = Path(os.environ.get("CLIPPER_DATA") or Path(__file__).resolve().parent.parent / "data")
@@ -67,7 +68,14 @@ def save(db):
         DATA_DIR.mkdir(parents=True, exist_ok=True)
         tmp = DB_FILE.with_suffix(".tmp")
         tmp.write_text(json.dumps(db, indent=2))
-        tmp.replace(DB_FILE)
+        for i in range(10):  # Windows: antivirus / another reader can hold the file for a moment
+            try:
+                tmp.replace(DB_FILE)
+                break
+            except PermissionError:
+                if i == 9:
+                    raise
+                time.sleep(0.1 * (i + 1))
 
 
 def save_loadout(db, name):
