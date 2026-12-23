@@ -1,6 +1,6 @@
 """Title ideas: many styles, built from what happened in the clip, so no two videos read the same.
 
-Placeholders: {who} streamer (or "Bro"), {in_game} " in GTA RP" / "", {fam} the channel's game,
+Placeholders: {who} streamer (or "Bro"), {in_game} " in Doors" / "", {fam} the channel's game,
 {thing} something from the clip ("the cops", "a helicopter"), {quote} a line that was said.
 Every template has its own style; posting.py makes sure recent clips don't share one.
 """
@@ -114,11 +114,12 @@ MOOD_TITLES = {
 
 # lines that only fit one game (added to the pool for that channel)
 FAM_TITLES = {
-    "GTA": [
-        "Only in GTA RP 😭", "Just a normal day in Los Santos 🌴💀", "Los Santos is NOT safe 💀",
-        "GTA physics are something else 💀", "The most GTA thing that's ever happened 😭",
-        "{who} is the worst driver in Los Santos 🚗💀", "POV: you live in Los Santos 🌴😭",
-        "This is why {who} can't have a license 🚔😂", "GTA RP never disappoints 😂", "Los Santos traffic be like 💀",
+    "GTA 6": [
+        "Only in GTA 6 😭", "Just a normal day in Vice City 🌴💀", "Vice City is NOT safe 💀",
+        "GTA 6 physics are something else 💀", "The most GTA thing that's ever happened 😭",
+        "{who} is the worst driver in Vice City 🚗💀", "POV: you live in Vice City 🌴😭",
+        "This is why {who} can't have a license 🚔😂", "GTA 6 never disappoints 😂", "Vice City traffic be like 💀",
+        "Leonida Florida Man moment 🐊💀", "GTA 6 was worth the wait 😭🔥", "Rockstar did NOT expect this 💀",
     ],
     "Roblox": [
         "Only in Roblox 💀", "Roblox players are built different 😭", "This Roblox game is CURSED 💀",

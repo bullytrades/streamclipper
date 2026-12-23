@@ -167,10 +167,12 @@ def channel_game(settings):
     settings = settings or {}
     g = (settings.get("main_game") or "").strip()
     if g:
-        return "GTA" if re.fullmatch(r"(?i)gta\s*(5|v|online)?|grand theft auto.*", g) else g
+        if re.fullmatch(r"(?i)gta\s*(6|vi)?|grand theft auto( vi| 6)?", g):
+            return "GTA 6"
+        return "GTA V" if re.fullmatch(r"(?i)gta\s*(5|v|online)|grand theft auto (v|5)", g) else g
     text = " ".join([settings.get("hashtags") or "", settings.get("channel_name") or ""]).lower()
-    if re.search(r"gta|grandtheft|los ?santos|fivem|nopixel|\bls\b", text):
-        return "GTA"
+    if re.search(r"gta|grandtheft|vice ?city|leonida|\bls\b", text):
+        return "GTA 6"
     if "roblox" in text or "blox" in text:
         return "Roblox"
     return ""
@@ -180,10 +182,7 @@ def find_game(clip, settings):
     """The game being played: from the stream title, else from what was said, else the channel's game."""
     title = re.sub(r"^🔴 LIVE [^·]*· ", "", clip.get("title") or "").lower()
     fam = channel_game(settings)
-    if fam and fam != "Roblox":  # GTA (or any non-Roblox) channel: only tell GTA RP apart from the rest
-        if fam == "GTA" and any(_has(t, w) for t in (title, _said(clip))
-                                for w in ("rp", "roleplay", "role play", "nopixel", "fivem")):
-            return "GTA RP"
+    if fam and fam != "Roblox":  # GTA 6 (or any non-Roblox) channel: it's always that game
         return fam
     for text in (title, _said(clip)):
         for g in GAMES:
@@ -336,7 +335,7 @@ def title_candidates(clip, display, settings=None):
         tiers.append((3, [(t, fill(t)) for t in rng.sample(fits, min(4, len(fits)))]
                       + [(f"q{emoji}", f"\"{quote}\" {emoji}")]))
     for f, pool in titles.FAM_TITLES.items():
-        if fam == f or (f == "GTA" and fam == "GTA RP"):
+        if fam == f:
             tiers.append((1.5, [(t, fill(t)) for t in rng.sample(pool, 4)]))
     pool = titles.MOOD_TITLES.get(mood, titles.MOOD_TITLES["hype"])
     tiers.append((2, [(t, fill(t)) for t in rng.sample(pool, len(pool))]))
@@ -354,7 +353,7 @@ def title_candidates(clip, display, settings=None):
     named = []
     for style, o in out:
         low = o.lower()
-        says_game = any(w in low for w in ("gta", "los santos", "roblox", " rp", (game or "?").lower()))
+        says_game = any(w in low for w in ("gta", "vice city", "leonida", "roblox", (game or "?").lower()))
         # name the game now and then, where it reads naturally (not after a full stop, not in POV/quotes)
         if (game and game != fam and not says_game and len(o) < 55 and '"' not in o and ". " not in o and "…" not in o and "→" not in o
                 and not low.startswith(("pov", "nobody", "wait", "rate", "tag", "w or l", "watch"))

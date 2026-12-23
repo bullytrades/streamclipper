@@ -210,7 +210,7 @@ def _fill(template, ctx):
 
 def context(display, game, rng, fam="Roblox"):
     """Words the templates fill in. An unknown streamer becomes 'Bro' / 'This streamer' / 'This player'.
-    `fam` is the channel's game (Roblox, GTA...); `game` the more specific one when known (Doors, GTA RP...)."""
+    `fam` is the channel's game (Roblox, GTA...); `game` the more specific one when known (e.g. Doors)."""
     who = display or rng.choice(["Bro", "this streamer", "this player"])  # capitalised when it starts a line
     specific = game if game and game != fam else ""
     main = specific or fam or "the game"
@@ -298,7 +298,8 @@ TT_HOOKS = {
 }
 TT_THING = ["Nobody does {thing} like this 💀", "{thing} never goes well 😭", "Why is it ALWAYS {thing} 💀", "{thing} got out of hand 😭"]
 TT_FAM = {
-    "GTA": ["Only in Los Santos 🌴", "GTA RP is undefeated 😭", "Just another day in Los Santos 💀", "Los Santos never sleeps 🌃"],
+    "GTA 6": ["Only in Vice City 🌴", "GTA 6 is undefeated 😭", "Just another day in Vice City 💀", "Vice City never sleeps 🌃",
+              "Leonida is wild 🐊"],
     "Roblox": ["Only on Roblox 💀", "Roblox is undefeated 😭", "Roblox players are something else 😭"],
 }
 TT_BAIT = ["Send this to your friend who does this 😭", "Comment 💀 if you watched it twice", "Part 2? 👀",
@@ -318,7 +319,7 @@ def tiktok_caption(clip, *, title, quote, mood, tags, display, platform, variant
     extra = []
     if first != title and rng.random() < 0.5:
         extra.append(title)  # the title as a second line when the hook isn't the title
-    fam_lines = TT_FAM.get("GTA" if fam in ("GTA", "GTA RP") else fam, [])
+    fam_lines = TT_FAM.get(fam, [])
     if fam_lines and rng.random() < 0.35:
         extra.append(rng.choice(fam_lines))
     bait = rng.choice(TT_BAIT + list(QUESTIONS[mood]))

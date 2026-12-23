@@ -7,6 +7,7 @@ Two checks:
     whole screen; a streamer talking to the camera is a mostly still picture.
 """
 import json
+import re
 import subprocess
 import urllib.request
 
@@ -20,7 +21,9 @@ NOT_GAMEPLAY = {
     "software and game development", "politics", "slots", "virtual casino", "co-working & studying",
     "animals, aquariums, and zoos", "dj", "casino",
 }
-GAME_WORDS = {"GTA": ("grand theft auto", "gta"), "GTA RP": ("grand theft auto", "gta")}
+# category names that count as the loadout's game (GTA 6 only: GTA V is where the RP servers are)
+GAME_PATTERNS = {"GTA 6": r"grand theft auto (vi|6)\b|\bgta ?(vi|6)\b",
+                 "GTA V": r"grand theft auto (v|5)\b|\bgta ?(v|5)\b"}
 
 TWITCH_CLIENT_ID = "kimne78kx3ncx6brgo4mv6wki5h1ko"  # the public web-player id (no account needed)
 
@@ -33,8 +36,9 @@ def category_ok(category, settings):
     cat = category.strip().lower()
     fam = channel_game(settings)
     if fam:
-        words = GAME_WORDS.get(fam, (fam.lower(),))
-        return any(w in cat for w in words)
+        if fam in GAME_PATTERNS:
+            return bool(re.search(GAME_PATTERNS[fam], cat))
+        return fam.lower() in cat
     return cat not in NOT_GAMEPLAY
 
 
