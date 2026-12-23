@@ -253,15 +253,41 @@ class LiveWatcher(threading.Thread):
     def _record(self, stream):
         session = LIVE_DIR / self.slug / datetime.now().strftime("%Y%m%d_%H%M%S")
         session.mkdir(parents=True, exist_ok=True)
-        cmd = ["ffmpeg", "-v", "error", "-reconnect", "1", "-reconnect_streamed", "1",
-               "-reconnect_delay_max", "5"]
-        if stream["headers"]:
-            cmd += ["-headers", "".join(f"{k}: {v}\r\n" for k, v in stream["headers"].items())]
-        cmd += ["-i", stream["url"], "-map", "0:v?", "-map", "0:a?", "-c", "copy",
-                "-f", "segment", "-segment_format", "matroska", "-segment_time", str(SEGMENT_SECONDS), "-reset_timestamps", "1",
-                str(session / "seg_%05d.mkv")]
         errlog = open(session / "ffmpeg.log", "w+", encoding="utf-8", errors="replace")
-        proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=errlog)
+        part = 0
+
+        def start(stream):
+            cmd = ["ffmpeg", "-v", "error", "-reconnect", "1", "-reconnect_streamed", "1",
+                   "-reconnect_delay_max", "5"]
+            if stream["headers"]:
+                cmd += ["-headers", "".join(f"{k}: {v}\r\n" for k, v in stream["headers"].items())]
+            cmd += ["-i", stream["url"], "-map", "0:v?", "-map", "0:a?", "-c", "copy",
+                    "-f", "segment", "-segment_format", "matroska", "-segment_time", str(SEGMENT_SECONDS),
+                    "-reset_timestamps", "1", str(session / f"p{part:03d}_%05d.mkv")]
+            errlog.write(f"--- part {part} at {datetime.now():%H:%M:%S}\n")
+            errlog.flush()
+            return subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=errlog)
+
+        def last_error():
+            errlog.flush()
+            errlog.seek(0)
+            lines = [ln.strip() for ln in errlog.read().splitlines() if ln.strip() and not ln.startswith("---")]
+            errlog.seek(0, 2)
+            return lines[-1][:160] if lines else ""
+
+        def stop_ffmpeg(proc):
+            try:  # ask ffmpeg to finish the file properly ("q"), so the last piece isn't broken
+                proc.stdin.write(b"q")
+                proc.stdin.close()
+                proc.wait(15)
+            except (OSError, ValueError, subprocess.TimeoutExpired):
+                proc.terminate()
+                try:
+                    proc.wait(10)
+                except subprocess.TimeoutExpired:
+                    proc.kill()
+
+        proc = start(stream)
         self.session_clips = 0
         next_update = 5 * 60
         self.t0 = time.time()
@@ -279,31 +305,54 @@ class LiveWatcher(threading.Thread):
         self._check_category(stream.get("category"))
         self.next_cat_check = time.time() + 90
         self.status = "recording"
-        seg = lambda i: session / f"seg_{i:05d}.mkv"  # noqa: E731
+        seg = lambda i: session / f"p{part:03d}_{i:05d}.mkv"  # noqa: E731
         k = 0
+        progress = time.time()       # last time a finished piece came in
+        drops = 0                    # recorder restarts in a row without any new video
+        hiccups = 0                  # recorder restarts this live, for the Activity box
+        stuck = False
         try:
             while True:
                 if seg(k + 1).exists() or (proc.poll() is not None and seg(k).exists()):
                     self._add_segment(seg(k))
                     k += 1
+                    progress, drops = time.time(), 0
                     if self.total >= next_update:
                         self.log(f"  [{self.who}] recording… {self.total // 60} min in, "
                                  f"{self.session_clips} clip(s) so far")
                         next_update += 10 * 60
                     continue
                 if proc.poll() is not None:
-                    break
+                    if self.stop_event.is_set():
+                        break
+                    # the recorder quit (or was restarted): carry on in the same session if still live
+                    why = "the piece never closed" if stuck else (last_error() or "connection dropped")
+                    stuck = False
+                    drops += 1
+                    again = get_stream(self.platform, self.name) if drops <= 6 else None
+                    if not again:
+                        if drops > 6:
+                            self.log(f"⚠️ [{self.who}] recording keeps failing ({why}) - giving up on this live")
+                        break
+                    hiccups += 1
+                    if hiccups == 1 or hiccups % 10 == 0:
+                        self.log(f"  [{self.who}] recording hiccup ({why}) - reconnecting, the clips so far are kept"
+                                 + (f" ({hiccups} so far)" if hiccups > 1 else ""))
+                    self.stop_event.wait(min(30, 3 * drops))
+                    if self.stop_event.is_set():
+                        break
+                    part, k = part + 1, 0
+                    proc = start(again)
+                    progress = time.time()
+                    continue
                 if self.stop_event.is_set():
-                    try:  # ask ffmpeg to finish the file properly ("q"), so the last piece isn't broken
-                        proc.stdin.write(b"q")
-                        proc.stdin.close()
-                        proc.wait(15)
-                    except (OSError, ValueError, subprocess.TimeoutExpired):
-                        proc.terminate()
-                        try:
-                            proc.wait(10)
-                        except subprocess.TimeoutExpired:
-                            proc.kill()
+                    stop_ffmpeg(proc)
+                    continue
+                if time.time() - progress > SEGMENT_SECONDS * 4:
+                    # running but no finished piece for 2 minutes: stuck (e.g. timestamps jumped after an
+                    # ad break) - restart the recorder; what it already saved is still used
+                    stuck = True
+                    stop_ffmpeg(proc)
                     continue
                 if time.time() >= self.next_cat_check:
                     self.next_cat_check = time.time() + 90
@@ -313,13 +362,16 @@ class LiveWatcher(threading.Thread):
                 self._evaluate(final=True)
             except Exception as e:  # noqa: BLE001 - say so instead of failing silently
                 self.log(f"❌ [{self.who}] couldn't make the last clips: {str(e)[:200]}")
-            errlog.seek(0)
-            errors = [ln.strip() for ln in errlog.read().splitlines() if ln.strip()]
-            return self.total, (errors[-1][:160] if errors else "")
+            return self.total, last_error()
         finally:
             if proc.poll() is None:
                 proc.kill()
             chat_stop.set()
+            try:  # keep the recorder's messages of the last live, to see what went wrong if it did
+                errlog.flush()
+                shutil.copy(session / "ffmpeg.log", DATA_DIR / "last_live_recorder.log")
+            except OSError:
+                pass
             errlog.close()
             shutil.rmtree(session, ignore_errors=True)
 
@@ -357,8 +409,15 @@ class LiveWatcher(threading.Thread):
     def _add_segment(self, path):
         try:
             loud = detect.audio_loudness(path) if path.stat().st_size > 0 else np.zeros(0)
-        except (subprocess.CalledProcessError, OSError):
+        except (subprocess.CalledProcessError, OSError) as e:
             loud = np.zeros(0)  # unreadable piece (cut off mid-write) - skip it, keep the rest
+            err = (getattr(e, "stderr", b"") or b"").decode("utf-8", "ignore").strip().splitlines()
+            self.bad_pieces = getattr(self, "bad_pieces", 0) + 1
+            if self.bad_pieces in (1, 10, 100):
+                self.log(f"  ⚠️ [{self.who}] couldn't read a recorded piece ({(err or [str(e)])[-1][:150]})")
+        if len(loud) == 0 and path.stat().st_size > 1_000_000 and getattr(self, "bad_pieces", 0) == 0:
+            self.bad_pieces = 1
+            self.log(f"  ⚠️ [{self.who}] the recording has no sound, so it can't find loud moments")
         if len(loud) == 0:
             path.unlink(missing_ok=True)
             return
