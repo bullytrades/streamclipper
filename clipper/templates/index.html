@@ -255,15 +255,15 @@
 <section id="clips">
   <h2>Clips ({{ clips|length }})
     <span style="float:right;text-transform:none;letter-spacing:0;font-size:13px">
-      {% set fq = ('&folder=' ~ folder|urlencode) if folder else '' %}
+      {% set fq = ('&folder=' ~ folder|urlencode) if folder != '_none' else '' %}
       {% if sort == 'best' %}<a href="/?sort=new{{ fq }}#clips" style="color:var(--accent)">Newest</a> · <b>Best</b>
       {% else %}<b>Newest</b> · <a href="/?sort=best{{ fq }}#clips" style="color:var(--accent)">Best</a>{% endif %}</span></h2>
   <div class="folders">
-    <a href="/?sort={{ sort }}#clips" class="{{ 'on' if folder == '' }}">All<span class="n">{{ folder_counts[''] }}</span></a>
-    <a href="/?sort={{ sort }}&folder=_none#clips" class="{{ 'on' if folder == '_none' }}">📥 Unsorted<span class="n">{{ folder_counts['_none'] }}</span></a>
+    <a href="/?sort={{ sort }}#clips" class="{{ 'on' if folder == '_none' }}">📥 Unsorted<span class="n">{{ folder_counts['_none'] }}</span></a>
+    <a href="/?sort={{ sort }}&folder=_all#clips" class="{{ 'on' if folder == '_all' }}">All<span class="n">{{ folder_counts['_all'] }}</span></a>
     {% for f in db.folders %}<a href="/?sort={{ sort }}&folder={{ f|urlencode }}#clips" class="{{ 'on' if folder == f }}">📁 {{ f }}<span class="n">{{ folder_counts[f] }}</span></a>{% endfor %}
     <button type="button" onclick="folderAct('create')">＋ New folder</button>
-    {% if folder and folder != '_none' %}<span class="tools"><a href="#" onclick="folderAct('rename', {{ folder|tojson|forceescape }});return false">✏️ rename</a>
+    {% if folder not in ('_none', '_all') %}<span class="tools"><a href="#" onclick="folderAct('rename', {{ folder|tojson|forceescape }});return false">✏️ rename</a>
       <a href="#" onclick="folderAct('delete', {{ folder|tojson|forceescape }});return false">🗑 delete folder</a></span>{% endif %}
   </div>
   {% if clips %}
@@ -296,7 +296,8 @@
     </div>
   {% endfor %}
   </div>
-  {% elif folder %}<div class="empty">This folder is empty. Use the 📁 menu on a clip to move it here.</div>
+  {% elif folder == '_none' and db.clips %}<div class="empty">All sorted 🎉 New clips show up here - open a folder above to see the rest.</div>
+  {% elif folder not in ('_none', '_all') %}<div class="empty">This folder is empty. Use the 📁 menu on a clip to move it here.</div>
   {% else %}<div class="empty">No clips yet — add a streamer and hit Scan, or paste a video URL.</div>{% endif %}
 </section>
 </main>
@@ -391,7 +392,7 @@ async function moveClips(files, folder, sel) {
     const card = document.querySelector('.clip[data-file="' + CSS.escape(f) + '"]'); if (!card) return;
     const s = card.querySelector('.mv select'); if (s) s.value = folder;
     const box = card.querySelector('.pick'); if (box) box.checked = false;
-    const fits = VIEW === '' || (VIEW === '_none' ? folder === '' : VIEW === folder);
+    const fits = VIEW === '_all' || (VIEW === '_none' ? folder === '' : VIEW === folder);
     if (!fits) { card.style.transition = 'opacity .25s'; card.style.opacity = '0'; setTimeout(() => card.remove(), 260); }
   });
   selChanged();

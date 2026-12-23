@@ -89,8 +89,8 @@ def _run(fn, *a, **kw):
 def index():
     db = store.load()
     sort = request.args.get("sort", "new")
-    folder = request.args.get("folder", "")
-    counts = {"": len(db["clips"]), "_none": sum(1 for c in db["clips"] if not c.get("folder"))}
+    folder = request.args.get("folder", "_none")  # opens on Unsorted: clips leave it once filed in a folder
+    counts = {"_all": len(db["clips"]), "_none": sum(1 for c in db["clips"] if not c.get("folder"))}
     for f in db["folders"]:
         counts[f] = sum(1 for c in db["clips"] if c.get("folder") == f)
     if folder == "_none":
@@ -98,7 +98,7 @@ def index():
     elif folder in db["folders"]:
         shown = [c for c in db["clips"] if c.get("folder") == folder]
     else:
-        folder, shown = "", db["clips"]
+        folder, shown = "_all", db["clips"]
     clips = sorted(shown, key=(lambda c: c.get("score", 0)) if sort == "best" else (lambda c: c["created"]),
                    reverse=True)
     return render_template("index.html", db=db, clips=clips, platforms=store.PLATFORMS, live_running=live.running, sort=sort,
