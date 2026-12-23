@@ -58,8 +58,11 @@ def twitch_category(login):
 def allowed_seconds(info, n, settings):
     """Per-second True/False from a downloaded video's info (Twitch VOD chapters, Kick/Twitch category).
     None when the video says nothing about what was played."""
-    chapters = [c for c in (info.get("chapters") or []) if c.get("title")]
-    if chapters and any(category_ok(c["title"], settings) is not None for c in chapters):
+    # only Twitch names a stream's chapters after the game played; YouTube chapters are just
+    # titles ("Intro", "The heist"...) and say nothing about the game
+    source = (info.get("extractor_key") or info.get("extractor") or "").lower()
+    chapters = [c for c in (info.get("chapters") or []) if c.get("title")] if "twitch" in source else []
+    if chapters:
         mask = np.zeros(n, dtype=bool)
         for c in chapters:
             if category_ok(c["title"], settings):
@@ -67,6 +70,8 @@ def allowed_seconds(info, n, settings):
                 b = int(c.get("end_time") or n)
                 mask[max(0, a):min(n, b)] = True
         return mask
+    if not any(k in source for k in ("twitch", "kick")):
+        return None  # YouTube / TikTok categories are just "Gaming" or empty: no game info
     cats = info.get("categories") or []
     oks = [category_ok(c, settings) for c in cats if c and c.lower() != "gaming"]
     oks = [o for o in oks if o is not None]

@@ -50,6 +50,9 @@ def process_video(url, streamer="manual", title=None, settings=None, keep_downlo
                 talking += 1
                 continue
             keep.append(m)
+        if not keep and moments:  # never end up with nothing because of the picture check
+            keep = sorted(moments, key=lambda m: -m["score"])[:count]
+            talking = 0
         if talking:
             log(f"  ⏭ skipped {talking} moment(s) that looked like just talking, not gameplay")
         moments = sorted(keep, key=lambda m: m["start"])
