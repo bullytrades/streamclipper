@@ -121,6 +121,13 @@ FAM_TITLES = {
         "This is why {who} can't have a license 🚔😂", "GTA 6 never disappoints 😂", "Vice City traffic be like 💀",
         "Leonida Florida Man moment 🐊💀", "GTA 6 was worth the wait 😭🔥", "Rockstar did NOT expect this 💀",
     ],
+    "IRL": [
+        "You can't make this up 😭", "This really happened on stream 😳", "Only on an IRL stream 💀",
+        "{who} was NOT ready for this 😭", "Nobody expected this to happen LIVE 😳", "Real life is undefeated 💀",
+        "Chat couldn't believe what happened 😭", "{who} picked the WRONG person 💀", "This got out of hand FAST 😳",
+        "The way this escalated 😭", "{who} found the craziest person 💀", "Caught it all on camera 📸😭",
+        "Wait for the ending 😭", "Bro really said that LIVE 💀", "Security was NOT having it 🚨😭",
+    ],
     "Roblox": [
         "Only in Roblox 💀", "Roblox players are built different 😭", "This Roblox game is CURSED 💀",
         "POV: your first day on Roblox 😭", "Roblox moment 💀", "{who} found the WEIRDEST Roblox game 😳",

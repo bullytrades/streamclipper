@@ -167,10 +167,14 @@ def channel_game(settings):
     settings = settings or {}
     g = (settings.get("main_game") or "").strip()
     if g:
+        if re.fullmatch(r"(?i)irl|in real life|just chatting|irl streams?|real life", g):
+            return "IRL"
         if re.fullmatch(r"(?i)gta\s*(6|vi)?|grand theft auto( vi| 6)?", g):
             return "GTA 6"
         return "GTA V" if re.fullmatch(r"(?i)gta\s*(5|v|online)|grand theft auto (v|5)", g) else g
     text = " ".join([settings.get("hashtags") or "", settings.get("channel_name") or ""]).lower()
+    if re.search(r"(?<![a-z])irl(?![a-z])|streets?\b|in real life", text):  # e.g. "Clip The Streets"
+        return "IRL"
     if re.search(r"gta|grandtheft|vice ?city|leonida|\bls\b", text):
         return "GTA 6"
     if "roblox" in text or "blox" in text:

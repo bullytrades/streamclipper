@@ -187,6 +187,16 @@ EXTRA_TAGS = {
     "hype": ["#viral", "#{f}clips", "#funnymoments", "#streamer"],
 }
 SHARED_TAGS = ["#{f}shorts", "#{f}clips", "#{f}memes", "#gaming", "#gamingclips", "#streamerclips"]
+IRL_TAGS = {
+    "scared": ["#scary", "#caughtoncamera", "#crazy", "#unexpected"],
+    "rage": ["#heated", "#drama", "#confrontation", "#publicfreakout"],
+    "win": ["#w", "#legend", "#rizz", "#wholesome"],
+    "fail": ["#fail", "#epicfail", "#awkward", "#cringe"],
+    "funny": ["#funny", "#funnymoments", "#lol", "#comedy"],
+    "chat": ["#streamer", "#chat", "#funnymoments", "#viral"],
+    "hype": ["#viral", "#crazy", "#unexpected", "#streamer"],
+}
+IRL_SHARED = ["#irlstream", "#irlclips", "#streamerclips", "#kickstreaming", "#twitchclips", "#livestream", "#streamer"]
 TIKTOK_FYP = ["#fyp #foryou", "#fyp #viral", "#foryoupage #fyp", "#fyp #foryou #viral"]
 
 
@@ -211,6 +221,10 @@ def _fill(template, ctx):
 def context(display, game, rng, fam="Roblox"):
     """Words the templates fill in. An unknown streamer becomes 'Bro' / 'This streamer' / 'This player'.
     `fam` is the channel's game (Roblox, GTA...); `game` the more specific one when known (e.g. Doors)."""
+    if fam == "IRL":  # real life: no "in the game" wording
+        who = display or rng.choice(["Bro", "this streamer"])
+        return {"who": who, "fam": "IRL", "game": "real life", "game_short": "IRL", "game_title": "IRL",
+                "game_in": "", "game_in_short": " IRL"}
     who = display or rng.choice(["Bro", "this streamer", "this player"])  # capitalised when it starts a line
     specific = game if game and game != fam else ""
     main = specific or fam or "the game"
@@ -280,6 +294,10 @@ def hashtags(core, mood, user_tags, variant_clip, variant=0, limit=8, fam="Roblo
     rng = rng_for(variant_clip, variant + 101)
     f = re.sub(r"[^0-9a-z]", "", (fam or "gaming").lower()) or "gaming"
     tag_mood = "hype" if mood == "scared" and f != "roblox" else mood  # horror tags only fit Roblox horror games
+    if f == "irl":
+        extra = rng.sample(IRL_TAGS[mood] if mood in IRL_TAGS else IRL_TAGS["hype"], 2) + rng.sample(IRL_SHARED, 2)
+        tags = [t.lower() for t in core + extra + list(user_tags) if t]
+        return list(dict.fromkeys(tags))[:limit]
     extra = [t.replace("{f}", f) for t in rng.sample(EXTRA_TAGS[tag_mood], 2) + rng.sample(SHARED_TAGS, 2)]
     extra = [t for t in extra if t != "#gaminggaming"]
     tags = [t.lower() for t in core + extra + list(user_tags) if t]
@@ -300,6 +318,8 @@ TT_THING = ["Nobody does {thing} like this 💀", "{thing} never goes well 😭"
 TT_FAM = {
     "GTA 6": ["Only in Vice City 🌴", "GTA 6 is undefeated 😭", "Just another day in Vice City 💀", "Vice City never sleeps 🌃",
               "Leonida is wild 🐊"],
+    "IRL": ["Only on an IRL stream 💀", "You can't make this up 😭", "This really happened LIVE 😳",
+            "Chat could NOT believe it 💀", "Real life is undefeated 😭", "Caught it all on stream 📸"],
     "Roblox": ["Only on Roblox 💀", "Roblox is undefeated 😭", "Roblox players are something else 😭"],
 }
 TT_BAIT = ["Send this to your friend who does this 😭", "Comment 💀 if you watched it twice", "Part 2? 👀",

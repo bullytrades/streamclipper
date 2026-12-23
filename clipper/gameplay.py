@@ -35,6 +35,8 @@ def category_ok(category, settings):
     from .posting import channel_game
     cat = category.strip().lower()
     fam = channel_game(settings)
+    if fam == "IRL":  # an IRL channel wants the opposite: real life, not games
+        return cat in NOT_GAMEPLAY or "irl" in cat or "chatting" in cat
     if fam:
         if fam in GAME_PATTERNS:
             return bool(re.search(GAME_PATTERNS[fam], cat))

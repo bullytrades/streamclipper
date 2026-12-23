@@ -26,7 +26,8 @@ DEFAULT_SETTINGS = {
     "watermark": "@BloxHighlights1",  # shown on every clip; empty = no watermark
     "channel_name": "Blox Highlights",  # used in the ready-made video descriptions
     "gameplay_only": True,
-    "quality_bar": 0.0,  # how picky the "is this boring?" check is: -1.5 relaxed, 0 normal, 1.5 picky      # skip Just Chatting / talking-to-camera parts
+    "quality_bar": 0.0,
+    "vertical_style": "auto",  # TikTok layout: auto (zoom for IRL, fit for games) / fit / zoom / fill  # how picky the "is this boring?" check is: -1.5 relaxed, 0 normal, 1.5 picky      # skip Just Chatting / talking-to-camera parts
     "main_game": "",            # the channel's game (Roblox, GTA...) for titles & tags; empty = guess from hashtags
     "hashtags": "#roblox #funny #gaming #clips #shorts",
     "live_clips_per_hour": 8,   # cap on clips made from a live stream per hour

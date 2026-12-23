@@ -84,6 +84,14 @@ Open http://localhost:5000, then:
 - **Clip a single video**: paste any VOD, Kick video or TikTok URL.
 - Watch, download or delete clips. Files are saved in `data/clips/`.
 
+## IRL streamers
+Set the loadout's **Game** to `IRL` (a channel name with "IRL" or "Streets" in it, like *Clip The Streets*, is picked up automatically). Game clipping is unchanged; for IRL:
+- **Judged on what happens, not how loud:** confrontations, security/police, strangers, laughing, "chat look at this", falls and wild moments count; thanking subs, mic checks and calm walking-and-talking are skipped.
+- **Clips tell the whole story** (needs Auto captions, PC app): the clip starts at the setup ("chat look at this guy…") and ends when the reaction is over, never mid-sentence.
+- **Only IRL / Just Chatting parts** are clipped (game parts of the stream are skipped).
+- **TikTok layout:** Auto uses *Zoom* for IRL (people bigger). Settings → TikTok layout also has Fit and Fill.
+- Titles, captions and hashtags are written for IRL (#irl, #irlclips…, no game words).
+
 ## Skipping boring moments
 Every moment is checked before it becomes a clip. With **Auto captions** on, it listens to what's said: reactions (laughing, screaming, "no way", "let's go", swearing, "they're shooting") count for it, and streamer chores count against it (thanking subs/donations, "follow", ads, explaining settings, long calm talking). Fights and chases count for it too. Boring moments are skipped and shown in Activity ("⏭ skipped a boring moment…"). A dull video now gives *fewer* clips instead of weak ones.
 - **Settings → How picky:** Relaxed (more clips), Normal, or Picky (only the best).

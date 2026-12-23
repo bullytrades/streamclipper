@@ -19,6 +19,33 @@ VERTICAL_FILTER = (
 )
 
 
+# "zoom": the picture 1.5x bigger (the sides are cut a little) over the blurred background
+ZOOM_FILTER = (
+    "[0:v]split=2[bg][fg];"
+    "[bg]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,boxblur=20:2[bgb];"
+    "[fg]scale=1620:-2,crop=min(iw\\,1080):min(ih\\,1920)[fgs];"
+    "[bgb][fgs]overlay=(W-w)/2:(H-h)/2"
+)
+# "fill": full screen, keeps the middle (best when the person is in the centre)
+FILL_FILTER = "[0:v]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,setsar=1"
+
+
+def vertical_style(settings):
+    """fit / zoom / fill. Auto: zoom for IRL (people should be big), fit for games (keep the whole screen)."""
+    style = (settings or {}).get("vertical_style", "auto")
+    if style in ("fit", "zoom", "fill"):
+        return style
+    from .posting import channel_game  # here to avoid an import loop
+    return "zoom" if channel_game(settings) == "IRL" else "fit"
+
+
+def trim_file(src, start, end, out):
+    """A new file with only [start, end) of src."""
+    subprocess.run(["ffmpeg", "-y", "-v", "error", "-ss", f"{start:.3f}", "-i", str(src), "-t", f"{end - start:.3f}",
+                    "-map", "0:v:0", "-map", "0:a?", *ENCODE, str(out)], check=True)
+    return out
+
+
 def cut(video, start, end, name):
     """Plain clip [start, end) seconds out of one video file."""
     CLIPS_DIR.mkdir(parents=True, exist_ok=True)
@@ -42,10 +69,10 @@ def cut_segments(segments, start, end, name):
         listing.unlink(missing_ok=True)
 
 
-def _render(src, out, vertical=False, ass=None):
+def _render(src, out, vertical=False, ass=None, style="fit"):
     """Re-render src as out, optionally 9:16 and/or with burned-in .ass overlays (captions, watermark).
     Runs inside CLIPS_DIR with relative names so Windows paths (C:\\...) never reach the filter."""
-    chain = VERTICAL_FILTER if vertical else "[0:v]null"
+    chain = ({"zoom": ZOOM_FILTER, "fill": FILL_FILTER}.get(style, VERTICAL_FILTER)) if vertical else "[0:v]null"
     for a in ([ass] if ass and not isinstance(ass, (list, tuple)) else (ass or [])):
         if a:
             chain += f",subtitles={a.name}"
@@ -78,7 +105,8 @@ def finish(plain, peak_offset, settings, log=print, words=None):
             if mark:
                 layers.append(captions.write_watermark(mark, CLIPS_DIR / f".{plain.stem}_vw.ass", 1080, 1920, True))
             tmp += layers
-            files.append(_render(plain, plain.with_name(f"{plain.stem}_vertical.mp4"), True, layers))
+            files.append(_render(plain, plain.with_name(f"{plain.stem}_vertical.mp4"), True, layers,
+                                 vertical_style(settings)))
         if words or mark:  # burn captions / watermark into the normal version too
             w, h = captions.video_size(plain)
             layers = []

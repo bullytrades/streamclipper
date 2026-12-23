@@ -15,6 +15,17 @@ GOOD = [
     "i'm dead", "im dead", "i died", "get out", "get down", "shoot", "watch out", "oh no", "why would you",
     "how did", "did you see", "look at this", "bruh", "dude", "what is that", "jumpscare",
 ]
+# IRL: the moments people share are people - confrontations, security, strangers, crowds, wild stories
+IRL_GOOD = [
+    "security", "police", "cops", "officer", "kicked out", "get out", "leave", "leave me alone", "back up", "don't touch",
+    "don't touch me", "what are you doing", "who are you", "are you recording", "stop recording", "put the phone down",
+    "fight", "he hit", "she hit", "he punched", "call the cops", "call the police", "arrest", "banned", "trespassing",
+    "chat look", "chat did you see", "look at him", "look at her", "she said", "he said", "no shot", "no cap", "on god",
+    "oh hell no", "hell nah", "bro", "yo", "sir", "ma'am", "excuse me", "what did you say", "say that again",
+    "i'm leaving", "we gotta go", "let's get out", "run", "go go go", "stolen", "stole", "robbed", "rizz", "her number",
+    "date", "kiss", "proposed", "crowd", "fans", "screaming", "the car", "crash", "fell", "he fell", "she fell",
+    "this is crazy", "only in", "w ", "huge w", "massive l", "big l", "jumpscare", "scared", "spider", "rat",
+]
 SWEARS = ["fuck", "shit", "damn", "hell", "ass", "bitch", "crap"]
 # streamer chores - nobody watches a clip for these
 BORING = [
@@ -35,16 +46,30 @@ def _count(text, words):
     return n
 
 
-def judge(words, length, action=0.0, score=0.0, sensitivity=2.0):
+def judge(words, length, action=0.0, score=0.0, sensitivity=2.0, irl=False):
     """(points, reasons). Above 0 = worth keeping. `words` = [{'word','start','end'}] from the captions
     (may be empty), `action` = how much fighting / chasing there was, `score` = the loudness/chat score."""
     text = " ".join(w["word"] for w in words).lower()
     text = re.sub(r"[^a-z' ]", " ", text)
     n = len(text.split())
-    good = _count(text, GOOD) + 0.7 * _count(text, SWEARS)
+    good = _count(text, GOOD) + 0.7 * _count(text, SWEARS) + (0.8 * _count(text, IRL_GOOD) if irl else 0)
+    laughs = len(re.findall(r"\b(?:ha){2,}h?\b|\blmf?ao\b|\bhehe+\b", text))
+    if irl and laughs:  # people laughing is the best sign an IRL moment is funny
+        good += laughs * 0.7
     boring = _count(text, BORING)
     points, why = 0.0, []
 
+    if irl and words:  # IRL: talking never stops, so loudness says little - what happens and how people react does
+        points = min(1.5, max(0.0, score / max(sensitivity, 0.5)) * 0.75) + min(4.0, good * 0.8)
+        if good:
+            why.append(f"{int(good)} reaction(s)")
+        if boring:
+            points -= min(4.0, boring * 1.3)
+            why.append(f"streamer chores ({int(boring)})")
+        if good < 1 and n >= 12:
+            points -= 1.5
+            why.append("just talking, nothing happening")
+        return round(points - 1.6, 2), why
     # the moment itself: how much it stood out, and whether there was action
     points += min(3.0, max(0.0, score / max(sensitivity, 0.5)))  # 1 = just made the bar
     if action >= 1:
@@ -58,7 +83,7 @@ def judge(words, length, action=0.0, score=0.0, sensitivity=2.0):
             points -= min(1.2 if action >= 1 else 4.0, boring * 1.3)  # a quick "thanks for the sub" mid-fight is fine
             why.append(f"streamer chores ({int(boring)})")
         wps = n / max(length, 1)
-        if n >= 25 and good == 0 and action < 1:  # lots of calm talking: someone explaining
+        if n >= (45 if irl else 25) and good == 0 and action < 1:  # lots of calm talking: someone explaining
             points -= 1.5
             why.append("just talking")
         if wps < 0.15 and action < 1 and score < sensitivity * 1.3:  # almost nothing said, nothing going on
@@ -68,6 +93,40 @@ def judge(words, length, action=0.0, score=0.0, sensitivity=2.0):
     return round(points - (1.6 if words else 1.0), 2), why
 
 
-def worth_it(words, length, action=0.0, score=0.0, sensitivity=2.0, strict=0.0):
-    points, why = judge(words, length, action, score, sensitivity)
+def worth_it(words, length, action=0.0, score=0.0, sensitivity=2.0, strict=0.0, irl=False):
+    points, why = judge(words, length, action, score, sensitivity, irl)
     return points >= strict, points, why
+
+
+def snap_edges(words, start, end, peak, lead=6.0, tail=5.0):
+    """Move the clip's start/end (seconds, in the same timeline as `words`) to pauses in the talking,
+    so a clip never starts or ends mid-sentence. The start may move up to `lead` seconds earlier to
+    catch the setup ("chat look at this guy…"), the end up to `tail` seconds later to let a reaction finish."""
+    if not words:
+        return start, end
+    gaps = []  # (time, size) of each pause between words, plus before the first / after the last word
+    gaps.append((max(0.0, words[0]["start"] - 0.25), words[0]["start"]))
+    for a, b in zip(words, words[1:]):
+        if b["start"] - a["end"] >= 0.35:
+            gaps.append(((a["end"] + b["start"]) / 2, b["start"] - a["end"]))
+    gaps.append((words[-1]["end"] + 0.3, 9.0))
+    sentence_end = {round(w["end"], 2) for w in words if w["word"].rstrip()[-1:] in ".!?"}
+
+    def best(lo, hi, aim):
+        options = [(t, g) for t, g in gaps if lo <= t <= hi]
+        if not options:
+            return None
+        # big pauses (a new sentence) win; then closest to where we aimed
+        return min(options, key=lambda o: abs(o[0] - aim) - min(o[1], 1.5) * 2)[0]
+
+    s = best(start - lead, min(start + 2.0, peak - 3), start - 1.0)
+    if s is None:  # starts in the middle of a word: back up to that word's start
+        s = next((w["start"] - 0.1 for w in words if w["start"] <= start < w["end"]), start)
+    e = best(max(end - 2.0, peak + 2), end + tail, end + 0.5)
+    if e is None:
+        e = next((w["end"] + 0.25 for w in words if w["start"] < end <= w["end"]), end)
+    for t in sentence_end:  # a sentence that ends just after the cut: let it finish
+        if end < t <= e + 2 and t - e < 2:
+            e = max(e, t + 0.25)
+    s, e = max(0.0, s), max(e, s + 5)
+    return s, e

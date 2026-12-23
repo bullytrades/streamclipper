@@ -5,7 +5,7 @@ from pathlib import Path
 
 from . import detect, fetch, gameplay, store
 from .cut import cut, finish
-from . import captions, quality
+from . import smartcut
 
 
 def _slug(s, n=40):
@@ -40,8 +40,9 @@ def process_video(url, streamer="manual", title=None, settings=None, keep_downlo
                                      action_max=int(s.get("action_max_seconds", 180)))
     mask = masks[0] if masks else None
     if mask is not None and not mask.any():
-        log("  ⏭ skipped: this stream wasn't gameplay of your loadout's game (e.g. Just Chatting)")
-    if only_game:
+        log("  ⏭ skipped: this stream wasn't gameplay of your loadout's game (e.g. Just Chatting)"
+            if not smartcut.is_irl(s) else "  ⏭ skipped: this stream was a game, not IRL")
+    if only_game and not smartcut.is_irl(s):  # (IRL is talking to the camera - that's the content)
         # best first; when the video doesn't say what was played, look at the picture
         keep, talking = [], 0
         for m in sorted(moments, key=lambda m: -m["score"]):
@@ -62,23 +63,21 @@ def process_video(url, streamer="manual", title=None, settings=None, keep_downlo
     log(f"  checking the {len(moments)} best moment(s) for anything boring…")
     made, boring = [], 0
     base = f"{_slug(streamer, 20)}_{_slug(title)}"
-    use_captions = bool(s.get("captions")) and captions.available()
     for m in moments:
         if len(made) >= count:
             break
         i = len(made) + 1
         name = f"{base}_{i:02d}_{int(m['peak'])}s"
-        plain = cut(video, m["start"], m["end"], name)
-        words = captions.transcribe(plain, s.get("caption_model", "base"), log=log) if use_captions else []
-        ok, points, why = quality.worth_it(words, m["end"] - m["start"], m.get("action", 0), m["score"],
-                                           float(s["sensitivity"]), float(s.get("quality_bar", 0)))
+        plain, words, m = smartcut.cut_moment(lambda a, b, n: cut(video, a, b, n), m, None, name, s, log)
+        ok, points, why = smartcut.worth_it(m, words, s)
         if not ok:
             boring += 1
             plain.unlink(missing_ok=True)
             log(f"  ⏭ skipped a boring moment at {m['peak'] // 60}:{m['peak'] % 60:02d} ({', '.join(why) or 'not much going on'})")
             continue
         m["quality"] = points
-        files, extra = finish(plain, m["peak"] - m["start"], s, log=log, words=words if use_captions else None)
+        offset = m.pop("_offset", m["start"])
+        files, extra = finish(plain, m["peak"] - offset, s, log=log, words=words)
         clip = {**m, **extra, "streamer": streamer, "title": title, "source": url,
                 "files": files, "created": int(time.time())}
         made.append(clip)

@@ -21,7 +21,7 @@ from datetime import datetime
 import numpy as np
 import yt_dlp
 
-from . import captions, detect, gameplay, quality, store
+from . import detect, gameplay, smartcut, store
 from .cut import cut_segments, finish
 from .store import DATA_DIR
 
@@ -607,23 +607,22 @@ class LiveWatcher(threading.Thread):
             m = {**m, "start": a - buf_start, "end": b - buf_start}
             hhmmss = time.strftime("%H:%M:%S", time.gmtime(abs_peak))
             name = f"LIVE_{self.slug}_{datetime.now():%Y%m%d_%H%M%S}"
-            plain = cut_segments(files, m["start"], m["end"], name)
-            if only_game and mask is None and gameplay.looks_like_talking(plain):
+            plain, words, m = smartcut.cut_moment(lambda a, b, n: cut_segments(files, a, b, n), m, len(loud),
+                                                  name, s, self.log)
+            if only_game and mask is None and not smartcut.is_irl(s) and gameplay.looks_like_talking(plain):
                 self.peaks.append(abs_peak)  # don't pick it again
                 plain.unlink(missing_ok=True)
                 self.log(f"  ⏭ [{self.who}] skipped a moment at {hhmmss} - looked like just talking, not gameplay")
                 continue
-            use_captions = bool(s.get("captions")) and captions.available()
-            words = captions.transcribe(plain, s.get("caption_model", "base"), log=self.log) if use_captions else []
-            ok, points, why = quality.worth_it(words, m["end"] - m["start"], m.get("action", 0), m["score"],
-                                               float(s["sensitivity"]), float(s.get("quality_bar", 0)))
+            ok, points, why = smartcut.worth_it(m, words, s)
             if not ok:
                 self.peaks.append(abs_peak)  # don't pick it again
                 plain.unlink(missing_ok=True)
                 self.log(f"  ⏭ [{self.who}] skipped a boring moment at {hhmmss} ({', '.join(why) or 'not much going on'})")
                 continue
             m["quality"] = points
-            out, extra = finish(plain, m["peak"] - m["start"], s, log=self.log, words=words if use_captions else None)
+            offset = m.pop("_offset", m["start"])
+            out, extra = finish(plain, m["peak"] - offset, s, log=self.log, words=words)
             self.peaks.append(abs_peak)
             self.ranges.append((buf_start + m["start"], buf_start + m["end"]))
             self.recent.append(now)
