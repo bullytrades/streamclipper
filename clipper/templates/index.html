@@ -89,6 +89,24 @@
   .pcard.miss { color:var(--muted); font-size:14px; align-items:center }
   .postbtn { background:linear-gradient(#ff4f8b,#e8114f); padding:5px 12px; font-size:13px; margin:6px 6px 0 0 }
   .posted { display:inline-block; font-size:12px; color:#3ef08a; margin-right:6px }
+  #editModal { position:fixed; inset:0; background:#000a; display:none; align-items:flex-end; justify-content:center; z-index:55 }
+  #editModal.open { display:flex }
+  @media (min-width:700px){ #editModal { align-items:center } }
+  .ed-bar { position:relative; height:34px; margin:12px 0 4px; background:rgba(255,255,255,.07); border-radius:8px }
+  .ed-keep { position:absolute; top:0; bottom:0; background:rgba(155,92,255,.45); border:2px solid var(--accent); border-radius:8px }
+  .ed-now { position:absolute; top:-3px; bottom:-3px; width:2px; background:#fff }
+  .ed-times { display:flex; justify-content:space-between; font-size:14px; color:var(--muted) }
+  .ed-times b { color:var(--text, #fff) }
+  .ed-row { display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-top:8px }
+  .ed-row button { padding:12px; font-size:15px }
+  .ed-nudge { display:grid; grid-template-columns:repeat(4,1fr); gap:6px; margin-top:6px }
+  .ed-nudge button { padding:6px; font-size:12px }
+  .cb-list { list-style:none; padding:0; margin:8px 0; max-height:40vh; overflow:auto }
+  .cb-list li { display:flex; align-items:center; gap:8px; padding:8px; border:1px solid var(--line); border-radius:10px; margin-bottom:6px; font-size:14px }
+  .cb-list li span { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+  .cb-list li button { padding:4px 10px }
+  .cb-list li button:disabled { opacity:.3; cursor:default }
+  .editbtn { background:#3a3a46 }
   #postModal { position:fixed; inset:0; background:#000a; display:none; align-items:flex-end; justify-content:center; z-index:50 }
   #postModal.open { display:flex }
   @media (min-width:700px){ #postModal { align-items:center } }
@@ -280,6 +298,7 @@
       {% for f in c.files %}<a href="/clips/{{ f }}" download>⬇ {{ 'vertical' if 'vertical' in f else 'download' }}</a>{% endfor %}
       <a href="{{ c.source }}" target="_blank">source</a>
       <button class="postbtn" onclick="openPost({{ c.files[0]|tojson|forceescape }})">📤 Post</button>
+      {% if not c.long %}<button class="postbtn editbtn" onclick="openEdit({{ c.files[0]|tojson|forceescape }})">✂️ Edit</button>{% endif %}
       {% for w in c.posted or [] %}<span class="posted">✓ {{ {'youtube':'YouTube','tiktok':'TikTok','other':'posted'}[w] }}</span>{% endfor %}
       {% if c.transcript %}<a href="#" onclick="navigator.clipboard.writeText({{ (c.quote ~ '\n\n' ~ c.transcript)|tojson|forceescape }});this.textContent='copied ✓';return false">copy caption</a>{% endif %}
       <div style="margin-top:6px">
@@ -301,6 +320,30 @@
   {% else %}<div class="empty">No clips yet — add a streamer and hit Scan, or paste a video URL.</div>{% endif %}
 </section>
 </main>
+<div id="editModal" onclick="if(event.target===this)closeEdit()">
+  <div class="pm" id="edBox">
+    <h3>✂️ Trim this clip</h3>
+    <video id="edVideo" controls playsinline preload="metadata"></video>
+    <div class="ed-bar" id="edBar"><div class="ed-keep" id="edKeep"></div><div class="ed-now" id="edNow"></div></div>
+    <div class="ed-times"><span>Start <b id="edS">0:00</b></span><span>Keeps <b id="edL">0:00</b></span><span>End <b id="edE">0:00</b></span></div>
+    <div class="ed-row"><button type="button" onclick="edSet('s')">⏮ Start here</button><button type="button" onclick="edSet('e')">End here ⏭</button></div>
+    <div class="ed-nudge"><button type="button" onclick="edNudge('s',-1)">start −1s</button><button type="button" onclick="edNudge('s',1)">start +1s</button>
+      <button type="button" onclick="edNudge('e',-1)">end −1s</button><button type="button" onclick="edNudge('e',1)">end +1s</button></div>
+    <div class="ed-row"><button type="button" class="ghost" onclick="edPreview()">▶ Play the part I keep</button><button type="button" class="ghost" onclick="edReset()">↺ Reset</button></div>
+    <div class="hint" style="margin-top:8px">Play the clip, pause where it should start and tap <b>Start here</b>, then where it should end and tap <b>End here</b>. Tap the bar to jump.</div>
+    <label style="display:flex;gap:8px;align-items:center;margin-top:8px;font-size:14px"><input type="checkbox" id="edKeepOrig" style="width:auto"> Keep the original too (save the trimmed one as a new clip)</label>
+    <button class="big" id="edSave" onclick="edSave()">💾 Save trimmed clip</button>
+    <button class="ghost big" style="margin-top:6px" onclick="closeEdit()">Cancel</button>
+  </div>
+  <div class="pm" id="cbBox" style="display:none">
+    <h3>🔗 Combine clips</h3>
+    <div class="hint">They play one after another in this order. Use ↑ ↓ to change it. The originals are kept.</div>
+    <ul class="cb-list" id="cbList"></ul>
+    <div class="ed-times"><span>Total <b id="cbLen">0:00</b></span></div>
+    <button class="big" id="cbSave" onclick="cbSave()">🔗 Combine into one clip</button>
+    <button class="ghost big" style="margin-top:6px" onclick="closeEdit()">Cancel</button>
+  </div>
+</div>
 <div id="postModal" onclick="if(event.target===this)closePost()">
   <div class="pm">
     <h3>📤 Post this clip</h3>
@@ -332,6 +375,7 @@
 <div id="selbar"><b id="selN">0</b> selected →
   <select id="selTo"><option value="">Unsorted</option>{% for f in db.folders %}<option value="{{ f }}">{{ f }}</option>{% endfor %}</select>
   <button onclick="moveClips(picked(), document.getElementById('selTo').value)">Move</button>
+  <button id="cbBtn" onclick="openCombine()" style="display:none">🔗 Combine</button>
   <button class="x" onclick="document.querySelectorAll('.pick:checked').forEach(b => b.checked = false); selChanged()">✕</button></div>
 <form id="folderForm" method="post" action="/folders" style="display:none"><input name="action"><input name="name"><input name="new"></form>
 <script>
@@ -379,6 +423,7 @@ function folderAct(action, name) {
 }
 function picked() { return [...document.querySelectorAll('.pick:checked')].map(b => b.closest('.clip').dataset.file); }
 function selChanged() { const n = picked().length; document.getElementById('selN').textContent = n;
+  document.getElementById('cbBtn').style.display = n >= 2 ? '' : 'none';
   document.getElementById('selbar').classList.toggle('on', n > 0); }
 async function moveClips(files, folder, sel) {
   if (folder === '__new') { if (sel) sel.value = ''; folderAct('create'); return; }
@@ -396,6 +441,85 @@ async function moveClips(files, folder, sel) {
     if (!fits) { card.style.transition = 'opacity .25s'; card.style.opacity = '0'; setTimeout(() => card.remove(), 260); }
   });
   selChanged();
+}
+// ---------- editor: trim & combine
+const ED = {file: null, s: 0, e: 0, len: 0};
+const edVideo = document.getElementById('edVideo');
+const tfmt = t => { t = Math.max(0, t || 0); return Math.floor(t / 60) + ':' + String(Math.floor(t % 60)).padStart(2, '0') + (t % 1 >= 0.05 ? '.' + Math.floor((t % 1) * 10) : ''); };
+function edDraw() {
+  const L = ED.len || 1;
+  const keep = document.getElementById('edKeep'); keep.style.left = (ED.s / L * 100) + '%'; keep.style.width = ((ED.e - ED.s) / L * 100) + '%';
+  document.getElementById('edNow').style.left = (edVideo.currentTime / L * 100) + '%';
+  document.getElementById('edS').textContent = tfmt(ED.s); document.getElementById('edE').textContent = tfmt(ED.e);
+  document.getElementById('edL').textContent = tfmt(ED.e - ED.s);
+}
+function openEdit(file) {
+  ED.file = file; document.getElementById('edBox').style.display = ''; document.getElementById('cbBox').style.display = 'none';
+  document.getElementById('edKeepOrig').checked = false;
+  edVideo.src = '/clips/' + encodeURIComponent(file);
+  edVideo.onloadedmetadata = () => { ED.len = edVideo.duration; ED.s = 0; ED.e = ED.len; edDraw(); };
+  edVideo.ontimeupdate = () => { if (ED.stopAt && edVideo.currentTime >= ED.stopAt) { edVideo.pause(); ED.stopAt = 0; } edDraw(); };
+  document.getElementById('editModal').classList.add('open');
+}
+function closeEdit() { edVideo.pause(); edVideo.removeAttribute('src'); edVideo.load(); document.getElementById('editModal').classList.remove('open'); }
+function edSet(which) {
+  const t = edVideo.currentTime;
+  if (which === 's') { ED.s = Math.min(t, ED.e - 1); } else { ED.e = Math.max(t, ED.s + 1); }
+  edDraw(); toast(which === 's' ? 'Start set to ' + tfmt(ED.s) : 'End set to ' + tfmt(ED.e));
+}
+function edNudge(which, d) {
+  if (which === 's') ED.s = Math.max(0, Math.min(ED.s + d, ED.e - 1)); else ED.e = Math.min(ED.len, Math.max(ED.e + d, ED.s + 1));
+  edVideo.currentTime = which === 's' ? ED.s : Math.max(0, ED.e - 2); edDraw();
+}
+function edPreview() { edVideo.currentTime = ED.s; ED.stopAt = ED.e; edVideo.play(); }
+function edReset() { ED.s = 0; ED.e = ED.len; edDraw(); }
+document.getElementById('edBar').addEventListener('click', ev => {
+  const r = ev.currentTarget.getBoundingClientRect(); edVideo.currentTime = (ev.clientX - r.left) / r.width * ED.len; edDraw();
+});
+async function edSave() {
+  if (ED.s < 0.2 && ED.e > ED.len - 0.2) { toast('Set a new start or end first'); return; }
+  const b = document.getElementById('edSave'); b.disabled = true; b.textContent = '⏳ Trimming… (a few seconds)';
+  const body = new FormData(); body.append('file', ED.file); body.append('start', ED.s.toFixed(2)); body.append('end', ED.e.toFixed(2));
+  if (document.getElementById('edKeepOrig').checked) body.append('keep', '1');
+  edVideo.pause(); edVideo.removeAttribute('src'); edVideo.load();  // let go of the file (Windows)
+  try {
+    const r = await fetch('/clips/trim', {method: 'POST', body}); const j = await r.json();
+    if (!j.ok) throw new Error(j.error);
+    toast('Saved ✓ ' + tfmt(j.length) + ' long'); setTimeout(() => location.reload(), 600);
+  } catch (e) { toast(e.message || 'Couldn\'t trim'); b.disabled = false; b.textContent = '💾 Save trimmed clip'; openEdit(ED.file); }
+}
+let CB = [];
+function cbDraw() {
+  const ul = document.getElementById('cbList'); ul.innerHTML = '';
+  CB.forEach((c, i) => {
+    const li = document.createElement('li');
+    li.innerHTML = '<b>' + (i + 1) + '</b><span></span><small>' + tfmt(c.len) + '</small>'
+      + '<button type="button" ' + (i === 0 ? 'disabled' : '') + '>↑</button><button type="button" ' + (i === CB.length - 1 ? 'disabled' : '') + '>↓</button>';
+    li.querySelector('span').textContent = c.title;
+    const [up, down] = li.querySelectorAll('button');
+    up.onclick = () => { [CB[i - 1], CB[i]] = [CB[i], CB[i - 1]]; cbDraw(); };
+    down.onclick = () => { [CB[i + 1], CB[i]] = [CB[i], CB[i + 1]]; cbDraw(); };
+    ul.appendChild(li);
+  });
+  document.getElementById('cbLen').textContent = tfmt(CB.reduce((a, c) => a + (c.len || 0), 0));
+}
+function openCombine() {
+  CB = picked().map(f => {
+    const card = document.querySelector('.clip[data-file="' + CSS.escape(f) + '"]');
+    const v = card && card.querySelector('video');
+    return {file: f, title: card ? (card.querySelector('.t') || {}).textContent || f : f, len: v && isFinite(v.duration) ? v.duration : 0};
+  });
+  document.getElementById('edBox').style.display = 'none'; document.getElementById('cbBox').style.display = '';
+  cbDraw(); document.getElementById('editModal').classList.add('open');
+}
+async function cbSave() {
+  const b = document.getElementById('cbSave'); b.disabled = true; b.textContent = '⏳ Combining… (can take a minute)';
+  const body = new FormData(); CB.forEach(c => body.append('file', c.file));
+  try {
+    const r = await fetch('/clips/combine', {method: 'POST', body}); const j = await r.json();
+    if (!j.ok) throw new Error(j.error);
+    toast('Combined ✓ ' + tfmt(j.length) + ' long'); setTimeout(() => location.reload(), 600);
+  } catch (e) { toast(e.message || 'Couldn\'t combine'); b.disabled = false; b.textContent = '🔗 Combine into one clip'; }
 }
 async function delClip(form) {
   // stop the preview first, so Windows lets go of the video file, then delete without reloading the page

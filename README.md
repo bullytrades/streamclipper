@@ -84,6 +84,10 @@ Open http://localhost:5000, then:
 - **Clip a single video**: paste any VOD, Kick video or TikTok URL.
 - Watch, download or delete clips. Files are saved in `data/clips/`.
 
+## Editing: trim & combine
+- **✂️ Edit** on a clip: play it, tap **Start here** / **End here** (or nudge ±1s), **▶ Play the part I keep**, then **Save**. The TikTok (vertical) version is trimmed the same way. Tick *Keep the original too* to save it as a new clip instead.
+- **🔗 Combine:** tick 2 or more clips, tap **Combine**, order them with ↑ ↓, and they're joined into one new clip (normal + vertical). The originals stay.
+
 ## Loadouts: settings for each channel
 Running more than one channel (say **Blox Highlights** and **LS Highlights**)? Save your settings as a **loadout** for each one.
 - **Make one:** in ⚙️ Settings set the watermark, channel name, hashtags and clip settings, type a name in **Save as loadout** and click **Save settings**.

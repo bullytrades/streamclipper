@@ -459,6 +459,75 @@ def move_to_folder():
     return jsonify(ok=True, moved=n)
 
 
+@app.post("/clips/trim")
+def trim_clip():
+    """Cut the start and/or end off a clip (both its normal and TikTok files)."""
+    from . import editor
+    target = request.form.get("file", "")
+    db = store.load()
+    clip = next((c for c in db["clips"] if target in (c.get("files") or [])), None)
+    if not clip:
+        return jsonify(ok=False, error="That clip is gone"), 404
+    try:
+        start, end = float(request.form["start"]), float(request.form["end"])
+        files, length = editor.trim(clip, start, end)
+    except Exception as e:  # noqa: BLE001
+        return jsonify(ok=False, error=f"Couldn't trim: {str(e)[:200]}"), 400
+    keep = request.form.get("keep") == "1"
+    with store._lock:
+        db = store.load()
+        clip = next((c for c in db["clips"] if target in (c.get("files") or [])), None)
+        if clip is None:
+            return jsonify(ok=False, error="That clip is gone"), 404
+        old = list(clip["files"])
+        base = clip.get("start", 0) or 0
+        new = {**clip, "files": files, "start": int(base + start), "end": int(base + start + length),
+               "edited": True}
+        if keep:  # the trimmed one is a new clip next to the original
+            new.update(created=int(time.time()), posted=[])
+            new.pop("rating", None)
+            db["clips"].append(new)
+        else:
+            db["clips"][db["clips"].index(clip)] = new
+        store.save(db)
+    if not keep:
+        for f in old:
+            _remove_file(CLIPS_DIR / f)
+    _log(f"✂️ trimmed a clip to {int(length)}s")
+    return jsonify(ok=True, file=files[0], length=round(length, 1))
+
+
+@app.post("/clips/combine")
+def combine_clips():
+    """Join the picked clips, in the order given, into one new clip (the originals stay)."""
+    from . import editor
+    order = request.form.getlist("file")
+    db = store.load()
+    by_file = {f: c for c in db["clips"] for f in c.get("files") or []}
+    clips = [by_file[f] for f in order if f in by_file]
+    clips = list({id(c): c for c in clips}.values())
+    if len(clips) < 2:
+        return jsonify(ok=False, error="Pick at least 2 clips"), 400
+    if sum((c.get("end", 0) - c.get("start", 0)) for c in clips) > 1800:
+        return jsonify(ok=False, error="That's over 30 minutes - use Make a long video for that"), 400
+    try:
+        files, length = editor.combine(clips)
+    except Exception as e:  # noqa: BLE001
+        return jsonify(ok=False, error=f"Couldn't combine: {str(e)[:200]}"), 400
+    first = clips[0]
+    streamers = list(dict.fromkeys(c.get("streamer") for c in clips if c.get("streamer")))
+    new = {"files": files, "start": 0, "end": int(length), "peak": 0, "score": max(c.get("score", 0) for c in clips),
+           "reason": f"{len(clips)} clips combined", "streamer": streamers[0] if streamers else "manual",
+           "title": first.get("title", ""), "source": first.get("source", ""), "created": int(time.time()),
+           "quote": first.get("quote", ""), "transcript": " ".join(c.get("transcript", "") for c in clips).strip(),
+           "combined": [c["files"][0] for c in clips], "edited": True}
+    if first.get("folder"):
+        new["folder"] = first["folder"]
+    store.add_clips([new])
+    _log(f"🔗 combined {len(clips)} clips into one ({int(length)}s)")
+    return jsonify(ok=True, file=files[0], length=round(length, 1))
+
+
 @app.post("/clips/delete")
 def delete_clip():
     target = request.form.get("file", "")
