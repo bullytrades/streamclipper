@@ -26,6 +26,15 @@ def retune(db):
                 changes.append(f"sensitivity {s['sensitivity']} → {new}")
                 s["sensitivity"] = new
 
+    # the "is this boring?" check: if 👎 clips scored lower on it than 👍 ones, be pickier
+    lq = [c["quality"] for c in liked if c.get("quality") is not None]
+    dq = [c["quality"] for c in disliked if c.get("quality") is not None]
+    if len(lq) >= MIN_RATINGS and len(dq) >= MIN_RATINGS and median(lq) > median(dq):
+        new = round(min(2.5, max(-1.5, (median(lq) + median(dq)) / 2)), 1)
+        if new > float(s.get("quality_bar", 0)):
+            changes.append(f"pickiness {s.get('quality_bar', 0)} → {new}")
+            s["quality_bar"] = new
+
     def chat_share(c):
         a, ch = max(c.get("audio") or 0, 0), max(c.get("chat") or 0, 0)
         return ch / (a + ch) if a + ch > 0 else 0.5

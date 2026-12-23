@@ -21,7 +21,7 @@ from datetime import datetime
 import numpy as np
 import yt_dlp
 
-from . import detect, gameplay, store
+from . import captions, detect, gameplay, quality, store
 from .cut import cut_segments, finish
 from .store import DATA_DIR
 
@@ -404,6 +404,7 @@ class LiveWatcher(threading.Thread):
         self.total = 0               # seconds of stream processed so far
         self.scanned_upto = 0        # stream second up to which peaks were considered
         self.peaks = []              # absolute peak seconds already clipped
+        self.ranges = []             # (start, end) of clips already made, absolute seconds
         self.recent = deque()        # wall times of clips, for the per-hour cap
         self.title = stream["title"]
         self.game_log = []           # (wall time, True/False/None) - is it gameplay of the loadout's game?
@@ -591,6 +592,19 @@ class LiveWatcher(threading.Thread):
                 self.scanned_upto = min(self.scanned_upto, buf_start + m["start"])
                 break
             abs_peak = buf_start + m["peak"]
+            a, b = buf_start + m["start"], buf_start + m["end"]
+            if any(s0 <= abs_peak <= e0 for s0, e0 in self.ranges):
+                self.peaks.append(abs_peak)  # already in a clip: no repeats
+                continue
+            for s0, e0 in self.ranges:  # never repeat part of an earlier clip
+                if s0 <= a < e0:
+                    a = e0
+                if s0 < b <= e0:
+                    b = s0
+            if b - a < 10:
+                self.peaks.append(abs_peak)
+                continue
+            m = {**m, "start": a - buf_start, "end": b - buf_start}
             hhmmss = time.strftime("%H:%M:%S", time.gmtime(abs_peak))
             name = f"LIVE_{self.slug}_{datetime.now():%Y%m%d_%H%M%S}"
             plain = cut_segments(files, m["start"], m["end"], name)
@@ -599,8 +613,19 @@ class LiveWatcher(threading.Thread):
                 plain.unlink(missing_ok=True)
                 self.log(f"  ⏭ [{self.who}] skipped a moment at {hhmmss} - looked like just talking, not gameplay")
                 continue
-            out, extra = finish(plain, m["peak"] - m["start"], s, log=self.log)
+            use_captions = bool(s.get("captions")) and captions.available()
+            words = captions.transcribe(plain, s.get("caption_model", "base"), log=self.log) if use_captions else []
+            ok, points, why = quality.worth_it(words, m["end"] - m["start"], m.get("action", 0), m["score"],
+                                               float(s["sensitivity"]), float(s.get("quality_bar", 0)))
+            if not ok:
+                self.peaks.append(abs_peak)  # don't pick it again
+                plain.unlink(missing_ok=True)
+                self.log(f"  ⏭ [{self.who}] skipped a boring moment at {hhmmss} ({', '.join(why) or 'not much going on'})")
+                continue
+            m["quality"] = points
+            out, extra = finish(plain, m["peak"] - m["start"], s, log=self.log, words=words if use_captions else None)
             self.peaks.append(abs_peak)
+            self.ranges.append((buf_start + m["start"], buf_start + m["end"]))
             self.recent.append(now)
             self.clips_made += 1
             self.last_clip = now

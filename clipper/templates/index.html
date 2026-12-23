@@ -242,6 +242,11 @@
       <label>Also make vertical (TikTok) <input type="checkbox" name="vertical" {% if db.settings.vertical %}checked{% endif %}></label>
       {% if not hosted %}<label>Start with Windows (clips live streams in the background) <input type="checkbox" name="start_with_windows" {% if db.settings.start_with_windows %}checked{% endif %}></label>{% endif %}
       <label>Only gameplay (skip Just Chatting &amp; just-talking parts) <input type="checkbox" name="gameplay_only" {% if db.settings.gameplay_only %}checked{% endif %}></label>
+      {% set qb = db.settings.quality_bar|float %}
+      <label>How picky (skip boring moments) <select name="quality_bar">
+        {% for v, t in [(-1.5, "Relaxed - more clips"), (0.0, "Normal"), (1.5, "Picky - only the best")] %}
+        <option value="{{ v }}" {{ 'selected' if (qb - v)|abs < 0.75 or (v == 1.5 and qb > 1.5) or (v == -1.5 and qb < -1.5) }}>{{ t }}</option>{% endfor %}
+        {% if qb not in [-1.5, 0.0, 1.5] %}<option value="{{ qb }}" selected>Learned from your 👍👎 ({{ qb }})</option>{% endif %}</select></label>
       <label>Skip intros, outros &amp; credits <input type="checkbox" name="skip_intro_outro" {% if db.settings.skip_intro_outro %}checked{% endif %}></label>
       <label>Auto captions &amp; titles <input type="checkbox" name="captions" {% if db.settings.captions %}checked{% endif %}></label>
       {% if db.settings.captions and not captions_ok %}<div class="hint">{% if hosted %}Captions only work in the PC

@@ -54,15 +54,17 @@ def _render(src, out, vertical=False, ass=None):
     return out
 
 
-def finish(plain, peak_offset, settings, log=print):
-    """Turn a plain clip into the final files. Returns (file names, extra clip info)."""
+def finish(plain, peak_offset, settings, log=print, words=None):
+    """Turn a plain clip into the final files. Returns (file names, extra clip info).
+    `words` = captions already made for this clip (so they aren't made twice)."""
     files, extra = [plain], {}
-    words = []
-    if settings.get("captions"):
+    if words is None and settings.get("captions"):
         try:
             words = captions.transcribe(plain, settings.get("caption_model", "base"), log=log)
         except Exception as e:  # noqa: BLE001 - captions are a bonus; never lose the clip
             log(f"  captions failed: {e}")
+            words = []
+    words = words or []
     if words:
         extra["quote"] = captions.quote(words, peak_offset)
         extra["transcript"] = " ".join(w["word"] for w in words)

@@ -84,6 +84,11 @@ Open http://localhost:5000, then:
 - **Clip a single video**: paste any VOD, Kick video or TikTok URL.
 - Watch, download or delete clips. Files are saved in `data/clips/`.
 
+## Skipping boring moments
+Every moment is checked before it becomes a clip. With **Auto captions** on, it listens to what's said: reactions (laughing, screaming, "no way", "let's go", swearing, "they're shooting") count for it, and streamer chores count against it (thanking subs/donations, "follow", ads, explaining settings, long calm talking). Fights and chases count for it too. Boring moments are skipped and shown in Activity ("⏭ skipped a boring moment…"). A dull video now gives *fewer* clips instead of weak ones.
+- **Settings → How picky:** Relaxed (more clips), Normal, or Picky (only the best).
+- Your 👍/👎 teach it: once you've rated a few of each, it gets pickier if the 👎 clips were the dull ones.
+
 ## Editing: trim & combine
 - **✂️ Edit** on a clip: play it, tap **Start here** / **End here** (or nudge ±1s), **▶ Play the part I keep**, then **Save**. The TikTok (vertical) version is trimmed the same way. Tick *Keep the original too* to save it as a new clip instead.
 - **🔗 Combine:** tick 2 or more clips, tap **Combine**, order them with ↑ ↓, and they're joined into one new clip (normal + vertical). The originals stay.

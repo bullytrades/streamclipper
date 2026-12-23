@@ -5,6 +5,7 @@ from pathlib import Path
 
 from . import detect, fetch, gameplay, store
 from .cut import cut, finish
+from . import captions, quality
 
 
 def _slug(s, n=40):
@@ -31,7 +32,7 @@ def process_video(url, streamer="manual", title=None, settings=None, keep_downlo
         masks.append(mask)
         return mask
     count = int(s["clips_per_video"])
-    moments = detect.find_highlights(video, chat, count=count * 3 if only_game else count,
+    moments = detect.find_highlights(video, chat, count=count * 3,  # spares: boring ones get turned down
                                      before=int(s["clip_before"]), after=int(s["clip_after"]),
                                      sensitivity=float(s["sensitivity"]),
                                      chat_weight=float(s["chat_weight"]),
@@ -55,18 +56,36 @@ def process_video(url, streamer="manual", title=None, settings=None, keep_downlo
             talking = 0
         if talking:
             log(f"  ⏭ skipped {talking} moment(s) that looked like just talking, not gameplay")
-        moments = sorted(keep, key=lambda m: m["start"])
-    log(f"  found {len(moments)} highlight(s)")
-    made = []
+        moments = keep + [m for m in sorted(moments, key=lambda m: -m["score"]) if m not in keep]
+    else:
+        moments = sorted(moments, key=lambda m: -m["score"])
+    log(f"  checking the {len(moments)} best moment(s) for anything boring…")
+    made, boring = [], 0
     base = f"{_slug(streamer, 20)}_{_slug(title)}"
-    for i, m in enumerate(moments, 1):
+    use_captions = bool(s.get("captions")) and captions.available()
+    for m in moments:
+        if len(made) >= count:
+            break
+        i = len(made) + 1
         name = f"{base}_{i:02d}_{int(m['peak'])}s"
         plain = cut(video, m["start"], m["end"], name)
-        files, extra = finish(plain, m["peak"] - m["start"], s, log=log)
+        words = captions.transcribe(plain, s.get("caption_model", "base"), log=log) if use_captions else []
+        ok, points, why = quality.worth_it(words, m["end"] - m["start"], m.get("action", 0), m["score"],
+                                           float(s["sensitivity"]), float(s.get("quality_bar", 0)))
+        if not ok:
+            boring += 1
+            plain.unlink(missing_ok=True)
+            log(f"  ⏭ skipped a boring moment at {m['peak'] // 60}:{m['peak'] % 60:02d} ({', '.join(why) or 'not much going on'})")
+            continue
+        m["quality"] = points
+        files, extra = finish(plain, m["peak"] - m["start"], s, log=log, words=words if use_captions else None)
         clip = {**m, **extra, "streamer": streamer, "title": title, "source": url,
                 "files": files, "created": int(time.time())}
         made.append(clip)
         log(f"  ✂ clip {i}: {m['start']}s–{m['end']}s ({m['reason']}, score {m['score']})")
+    if not made:
+        log("  nothing worth clipping in this one" + (f" ({boring} boring moment(s) skipped)" if boring else ""))
+    made.sort(key=lambda c: c["start"])
     store.add_clips(made)
     db = store.load()
     save_id = info.get("id")

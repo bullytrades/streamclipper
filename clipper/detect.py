@@ -239,7 +239,8 @@ def pick_moments(score, audio_z, chat_z, count, before, after, sensitivity,
                 end = o["start"]
         if end - start < min(10, clip_len):
             continue
-        out.append({"start": int(start), "end": int(end), "peak": p,
+        act = 0.0 if action is None else float(np.max(action[max(0, p - 5):min(n, p + 6)], initial=0))
+        out.append({"start": int(start), "end": int(end), "peak": p, "action": round(act, 2),
                     "audio": round(float(audio_z[p]), 2),
                     "chat": None if chat_z is None else round(float(chat_z[p]), 2),
                     "score": round(float(score[p]), 2), "reason": " + ".join(reasons) or "spike"})
@@ -272,7 +273,8 @@ def find_highlights(video_path, chat_path=None, count=5, before=12, after=18, se
     best = []
     # Edited videos (YouTube uploads) have even sound and music all the way through, so nothing
     # stands out much: lower the bar step by step until we have enough moments, best ones first.
-    for bar in (sensitivity, sensitivity * 0.65, sensitivity * 0.4, sensitivity * 0.2, -99):
+    # (no more "lower it until there are enough": a dull video gives fewer clips, not boring ones)
+    for bar in (sensitivity, sensitivity * 0.65, sensitivity * 0.45):
         moments = pick_moments(score, audio_z, chat_z, count, before, after, bar, loud=loud,
                                lo=intro, hi=n - outro, end_limit=n - outro if outro else None,
                                action=action, action_max=action_max)
