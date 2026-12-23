@@ -42,6 +42,20 @@
   .settings label { display:flex; justify-content:space-between; align-items:center; margin:6px 0; color:var(--muted) }
   .settings input[type=number] { width:80px }
   #log { background:#0a0a0d; border-radius:8px; padding:10px; height:180px; overflow:auto; font:12px/1.5 ui-monospace, monospace; color:#b9b9c6; white-space:pre-wrap }
+  #clips { scroll-margin-top:90px }
+  .folders { display:flex; flex-wrap:wrap; gap:8px; margin:0 0 14px }
+  .folders a, .folders button { display:inline-block; padding:6px 12px; border-radius:999px; background:rgba(255,255,255,.06);
+    color:inherit; text-decoration:none; font-size:14px; border:1px solid rgba(255,255,255,.08); cursor:pointer; font:inherit; font-size:14px }
+  .folders a.on { background:var(--accent); color:#fff; border-color:transparent }
+  .folders .n { opacity:.6; margin-left:4px; font-size:12px }
+  .folders .tools { font-size:13px; opacity:.8; align-self:center; margin-left:4px }
+  .folders .tools a { padding:4px 8px; background:transparent; border:0; color:var(--accent) }
+  .mv { display:flex; align-items:center; gap:6px; margin-top:6px; font-size:13px }
+  .mv select { flex:1; min-width:0; padding:4px 6px; font-size:13px }
+  .pick { float:right; transform:scale(1.3); margin:4px 2px 0 6px }
+  #selbar { position:fixed; left:50%; bottom:16px; transform:translateX(-50%); z-index:50; display:none; gap:8px; align-items:center;
+    background:#22222c; border:1px solid rgba(255,255,255,.15); border-radius:14px; padding:10px 12px; box-shadow:0 8px 30px rgba(0,0,0,.5) }
+  #selbar.on { display:flex } #selbar select { padding:6px }
   .grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(280px,1fr)); gap:16px }
   .clip video { width:100%; border-radius:8px; background:#000; aspect-ratio:16/9 }
   .clip .meta { font-size:13px; color:var(--muted); margin:6px 0 }
@@ -238,15 +252,25 @@
   <div class="card"><h2>Activity <span id="busy"></span></h2><div id="log"></div></div>
 </aside>
 
-<section>
+<section id="clips">
   <h2>Clips ({{ clips|length }})
     <span style="float:right;text-transform:none;letter-spacing:0;font-size:13px">
-      {% if sort == 'best' %}<a href="/" style="color:var(--accent)">Newest</a> · <b>Best</b>
-      {% else %}<b>Newest</b> · <a href="/?sort=best" style="color:var(--accent)">Best</a>{% endif %}</span></h2>
+      {% set fq = ('&folder=' ~ folder|urlencode) if folder else '' %}
+      {% if sort == 'best' %}<a href="/?sort=new{{ fq }}#clips" style="color:var(--accent)">Newest</a> · <b>Best</b>
+      {% else %}<b>Newest</b> · <a href="/?sort=best{{ fq }}#clips" style="color:var(--accent)">Best</a>{% endif %}</span></h2>
+  <div class="folders">
+    <a href="/?sort={{ sort }}#clips" class="{{ 'on' if folder == '' }}">All<span class="n">{{ folder_counts[''] }}</span></a>
+    <a href="/?sort={{ sort }}&folder=_none#clips" class="{{ 'on' if folder == '_none' }}">📥 Unsorted<span class="n">{{ folder_counts['_none'] }}</span></a>
+    {% for f in db.folders %}<a href="/?sort={{ sort }}&folder={{ f|urlencode }}#clips" class="{{ 'on' if folder == f }}">📁 {{ f }}<span class="n">{{ folder_counts[f] }}</span></a>{% endfor %}
+    <button type="button" onclick="folderAct('create')">＋ New folder</button>
+    {% if folder and folder != '_none' %}<span class="tools"><a href="#" onclick="folderAct('rename', {{ folder|tojson|forceescape }});return false">✏️ rename</a>
+      <a href="#" onclick="folderAct('delete', {{ folder|tojson|forceescape }});return false">🗑 delete folder</a></span>{% endif %}
+  </div>
   {% if clips %}
   <div class="grid">
   {% for c in clips %}
-    <div class="clip card" style="margin:0">
+    <div class="clip card" style="margin:0" data-file="{{ c.files[0] }}">
+      <input type="checkbox" class="pick" title="Select to move several at once" onchange="selChanged()">
       <video src="/clips/{{ c.files[0] }}" controls preload="metadata"></video>
       {% if c.quote %}<div class="quote">{{ c.quote }}</div>{% endif %}
       <div class="t" title="{{ post_titles.get(c.files[0], c.title) }}">{{ post_titles.get(c.files[0], c.title)|replace(' #shorts', '') }}</div>
@@ -263,11 +287,16 @@
         <form method="post" action="/clips/rate" class="rate"><input type="hidden" name="file" value="{{ c.files[0] }}">
           <input type="hidden" name="r" value="{{ r }}"><button class="{{ 'on' if c.rating == r }}">{{ icon }}</button></form>
       {% endfor %}
+      <div class="mv">📁 <select onchange="moveClips([{{ c.files[0]|tojson|forceescape }}], this.value, this)">
+        <option value="" {{ 'selected' if not c.folder }}>Unsorted</option>
+        {% for f in db.folders %}<option value="{{ f }}" {{ 'selected' if c.folder == f }}>{{ f }}</option>{% endfor %}
+        {% if not db.folders %}<option value="__new">＋ New folder…</option>{% endif %}</select></div>
       <form method="post" action="/clips/delete" style="display:inline" onsubmit="delClip(this); return false"><input type="hidden" name="file" value="{{ c.files[0] }}"><button class="x">delete</button></form>
       </div>
     </div>
   {% endfor %}
   </div>
+  {% elif folder %}<div class="empty">This folder is empty. Use the 📁 menu on a clip to move it here.</div>
   {% else %}<div class="empty">No clips yet — add a streamer and hit Scan, or paste a video URL.</div>{% endif %}
 </section>
 </main>
@@ -299,6 +328,11 @@
   </div>
 </div>
 <div class="toast" id="toast"></div>
+<div id="selbar"><b id="selN">0</b> selected →
+  <select id="selTo"><option value="">Unsorted</option>{% for f in db.folders %}<option value="{{ f }}">{{ f }}</option>{% endfor %}</select>
+  <button onclick="moveClips(picked(), document.getElementById('selTo').value)">Move</button>
+  <button class="x" onclick="document.querySelectorAll('.pick:checked').forEach(b => b.checked = false); selChanged()">✕</button></div>
+<form id="folderForm" method="post" action="/folders" style="display:none"><input name="action"><input name="name"><input name="new"></form>
 <script>
 // ---------------------------------------------------------------- posting a clip
 let PM = null;
@@ -334,6 +368,34 @@ async function doUpdate() {
   alert('StreamClipper updated - please open it again from your desktop icon.');
 }
 {% endif %}
+const VIEW = {{ folder|tojson }};
+function folderAct(action, name) {
+  const f = document.getElementById('folderForm');
+  if (action === 'create') { name = prompt('Name for the new folder (e.g. GTA 6 posted, Roblox to edit):'); if (!name || !name.trim()) return; }
+  if (action === 'rename') { const n = prompt('New name for "' + name + '":', name); if (!n || !n.trim() || n === name) return; f.new.value = n; }
+  if (action === 'delete' && !confirm('Delete the folder "' + name + '"? The clips in it are NOT deleted - they go back to Unsorted.')) return;
+  f.action.value = action; f.name.value = name; f.submit();
+}
+function picked() { return [...document.querySelectorAll('.pick:checked')].map(b => b.closest('.clip').dataset.file); }
+function selChanged() { const n = picked().length; document.getElementById('selN').textContent = n;
+  document.getElementById('selbar').classList.toggle('on', n > 0); }
+async function moveClips(files, folder, sel) {
+  if (folder === '__new') { if (sel) sel.value = ''; folderAct('create'); return; }
+  if (!files.length) return;
+  const body = new FormData(); files.forEach(f => body.append('file', f)); body.append('folder', folder);
+  const r = await fetch('/clips/folder', {method: 'POST', body});
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok || !j.ok) { toast(j.error || 'Couldn\'t move - try again'); return; }
+  toast((files.length > 1 ? files.length + ' clips' : 'Clip') + ' moved to ' + (folder || 'Unsorted') + ' ✓');
+  files.forEach(f => {
+    const card = document.querySelector('.clip[data-file="' + CSS.escape(f) + '"]'); if (!card) return;
+    const s = card.querySelector('.mv select'); if (s) s.value = folder;
+    const box = card.querySelector('.pick'); if (box) box.checked = false;
+    const fits = VIEW === '' || (VIEW === '_none' ? folder === '' : VIEW === folder);
+    if (!fits) { card.style.transition = 'opacity .25s'; card.style.opacity = '0'; setTimeout(() => card.remove(), 260); }
+  });
+  selChanged();
+}
 async function delClip(form) {
   // stop the preview first, so Windows lets go of the video file, then delete without reloading the page
   const card = form.closest('.clip') || form.parentElement.parentElement;

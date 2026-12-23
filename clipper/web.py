@@ -89,9 +89,20 @@ def _run(fn, *a, **kw):
 def index():
     db = store.load()
     sort = request.args.get("sort", "new")
-    clips = sorted(db["clips"], key=(lambda c: c.get("score", 0)) if sort == "best" else (lambda c: c["created"]),
+    folder = request.args.get("folder", "")
+    counts = {"": len(db["clips"]), "_none": sum(1 for c in db["clips"] if not c.get("folder"))}
+    for f in db["folders"]:
+        counts[f] = sum(1 for c in db["clips"] if c.get("folder") == f)
+    if folder == "_none":
+        shown = [c for c in db["clips"] if not c.get("folder")]
+    elif folder in db["folders"]:
+        shown = [c for c in db["clips"] if c.get("folder") == folder]
+    else:
+        folder, shown = "", db["clips"]
+    clips = sorted(shown, key=(lambda c: c.get("score", 0)) if sort == "best" else (lambda c: c["created"]),
                    reverse=True)
     return render_template("index.html", db=db, clips=clips, platforms=store.PLATFORMS, live_running=live.running, sort=sort,
+                           folder=folder, folder_counts=counts,
                            hosted=HOSTED, has_password=bool(PASSWORD), fresh=store.is_fresh(),
                            captions_ok=captions_available(), cookies=fetch.cookies_path(),
                            secret_cookies=fetch.cookies_path() == fetch.SECRET_COOKIES,
@@ -394,6 +405,58 @@ def _delete_pending():
         PENDING_DELETE.write_text("\n".join(left) + "\n", encoding="utf-8")
     else:
         PENDING_DELETE.unlink(missing_ok=True)
+
+
+def _folder_name(text):
+    return re.sub(r"\s+", " ", (text or "").replace("/", "-")).strip()[:30]
+
+
+@app.post("/folders")
+def folders():
+    """Create, rename or delete a clip folder (deleting puts its clips back in Unsorted)."""
+    action, name = request.form.get("action"), _folder_name(request.form.get("name"))
+    new = _folder_name(request.form.get("new"))
+    with store._lock:
+        db = store.load()
+        if action == "create" and name and name not in db["folders"] and not name.startswith("_"):
+            db["folders"].append(name)
+            new = name
+        elif action == "rename" and name in db["folders"] and new and new not in db["folders"]:
+            db["folders"][db["folders"].index(name)] = new
+            for c in db["clips"]:
+                if c.get("folder") == name:
+                    c["folder"] = new
+        elif action == "delete" and name in db["folders"]:
+            db["folders"].remove(name)
+            for c in db["clips"]:
+                if c.get("folder") == name:
+                    c.pop("folder", None)
+            new = ""
+        else:
+            new = name if name in db["folders"] else ""
+        store.save(db)
+    return redirect(url_for("index", folder=new, _anchor="clips") if new else url_for("index", _anchor="clips"))
+
+
+@app.post("/clips/folder")
+def move_to_folder():
+    """Move one or more clips into a folder ('' = Unsorted)."""
+    files = set(request.form.getlist("file"))
+    with store._lock:
+        db = store.load()
+        target = request.form.get("folder", "")
+        if target and target not in db["folders"]:
+            return jsonify(ok=False, error="That folder doesn't exist anymore"), 400
+        n = 0
+        for c in db["clips"]:
+            if files & set(c.get("files") or []):
+                if target:
+                    c["folder"] = target
+                else:
+                    c.pop("folder", None)
+                n += 1
+        store.save(db)
+    return jsonify(ok=True, moved=n)
 
 
 @app.post("/clips/delete")

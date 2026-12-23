@@ -52,7 +52,7 @@ def load():
         db.setdefault("settings", {})
         for k, v in DEFAULT_SETTINGS.items():
             db["settings"].setdefault(k, v)
-        for k in ("streamers", "processed", "clips"):
+        for k in ("streamers", "processed", "clips", "folders"):
             db.setdefault(k, [])
         if not db.get("loadouts"):  # first time: today's settings become the first loadout
             name = (db["settings"].get("channel_name") or "My settings").strip()[:40] or "My settings"
