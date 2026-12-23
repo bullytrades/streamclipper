@@ -196,12 +196,22 @@
   <div class="card">
     <h2>🎬 Make a long video</h2>
     <p style="margin-top:0;font-size:13px;color:var(--muted)">Joins your best clips into one YouTube video, with chapters and credits written for you.</p>
-    <form method="post" action="/long" class="longform">
+    <form method="post" action="/long" class="longform" id="longForm" onsubmit="return longGo(this)">
+      <label>Pick <select name="order" id="longOrder" onchange="longMode()"><option value="best">Best clips</option><option value="new">Newest clips</option>
+        <option value="pick">🎯 Clips I choose</option></select></label>
+      <div id="longAuto">
       <label>How many clips <select name="count">{% for n in [5, 8, 10, 15, 20, 30] %}<option {{ 'selected' if n == 10 }}>{{ n }}</option>{% endfor %}</select></label>
-      <label>Pick <select name="order"><option value="best">Best clips</option><option value="new">Newest clips</option></select></label>
       <label>From <select name="streamer"><option value="">All streamers</option>
         {% for st in db.streamers %}<option value="{{ st.platform }}/{{ st.name }}">{{ st.display or st.name }} ({{ st.platform }})</option>{% endfor %}</select></label>
+      <label>Folder <select name="folder"><option value="">All folders</option><option value="_none">📥 Unsorted</option>
+        {% for f in db.folders %}<option value="{{ f }}">📁 {{ f }}</option>{% endfor %}</select></label>
       <label class="chk"><input type="checkbox" name="skip_posted" checked> Skip clips already posted or used</label>
+      </div>
+      <div id="longPick" style="display:none">
+        <div class="row"><button type="button" class="ghost" style="flex:1" onclick="openLongPick()">🎯 Choose clips…</button></div>
+        <div class="hint" id="longPicked">No clips chosen yet.</div>
+      </div>
+      <div id="longFiles"></div>
       <div class="row"><button style="flex:1">🎬 Make long video</button></div>
     </form>
   </div>
@@ -335,6 +345,14 @@
     <button class="big" id="edSave" onclick="edSave()">💾 Save trimmed clip</button>
     <button class="ghost big" style="margin-top:6px" onclick="closeEdit()">Cancel</button>
   </div>
+  <div class="pm" id="lpBox" style="display:none">
+    <h3>🎯 Choose clips for the long video</h3>
+    <div class="hint">Tap clips in the order they should play - the number shows their place. Tap again to take one out.</div>
+    <ul class="cb-list" id="lpList" style="max-height:55vh"></ul>
+    <div class="ed-times"><span><b id="lpN">0</b> chosen</span><span>Total <b id="lpLen">0:00</b></span></div>
+    <button class="big" onclick="lpDone()">✓ Use these clips</button>
+    <button class="ghost big" style="margin-top:6px" onclick="closeEdit()">Cancel</button>
+  </div>
   <div class="pm" id="cbBox" style="display:none">
     <h3>🔗 Combine clips</h3>
     <div class="hint">They play one after another in this order. Use ↑ ↓ to change it. The originals are kept.</div>
@@ -376,6 +394,7 @@
   <select id="selTo"><option value="">Unsorted</option>{% for f in db.folders %}<option value="{{ f }}">{{ f }}</option>{% endfor %}</select>
   <button onclick="moveClips(picked(), document.getElementById('selTo').value)">Move</button>
   <button id="cbBtn" onclick="openCombine()" style="display:none">🔗 Combine</button>
+  <button id="lvBtn" onclick="longFromTicked()" style="display:none">🎬 Long video</button>
   <button class="x" onclick="document.querySelectorAll('.pick:checked').forEach(b => b.checked = false); selChanged()">✕</button></div>
 <form id="folderForm" method="post" action="/folders" style="display:none"><input name="action"><input name="name"><input name="new"></form>
 <script>
@@ -424,6 +443,7 @@ function folderAct(action, name) {
 function picked() { return [...document.querySelectorAll('.pick:checked')].map(b => b.closest('.clip').dataset.file); }
 function selChanged() { const n = picked().length; document.getElementById('selN').textContent = n;
   document.getElementById('cbBtn').style.display = n >= 2 ? '' : 'none';
+  document.getElementById('lvBtn').style.display = n >= 2 ? '' : 'none';
   document.getElementById('selbar').classList.toggle('on', n > 0); }
 async function moveClips(files, folder, sel) {
   if (folder === '__new') { if (sel) sel.value = ''; folderAct('create'); return; }
@@ -455,6 +475,7 @@ function edDraw() {
 }
 function openEdit(file) {
   ED.file = file; document.getElementById('edBox').style.display = ''; document.getElementById('cbBox').style.display = 'none';
+  document.getElementById('lpBox').style.display = 'none';
   document.getElementById('edKeepOrig').checked = false;
   edVideo.src = '/clips/' + encodeURIComponent(file);
   edVideo.onloadedmetadata = () => { ED.len = edVideo.duration; ED.s = 0; ED.e = ED.len; edDraw(); };
@@ -510,6 +531,7 @@ function openCombine() {
     return {file: f, title: card ? (card.querySelector('.t') || {}).textContent || f : f, len: v && isFinite(v.duration) ? v.duration : 0};
   });
   document.getElementById('edBox').style.display = 'none'; document.getElementById('cbBox').style.display = '';
+  document.getElementById('lpBox').style.display = 'none';
   cbDraw(); document.getElementById('editModal').classList.add('open');
 }
 async function cbSave() {
@@ -520,6 +542,49 @@ async function cbSave() {
     if (!j.ok) throw new Error(j.error);
     toast('Combined ✓ ' + tfmt(j.length) + ' long'); setTimeout(() => location.reload(), 600);
   } catch (e) { toast(e.message || 'Couldn\'t combine'); b.disabled = false; b.textContent = '🔗 Combine into one clip'; }
+}
+// ---------- long video: choose the clips
+const ALL_CLIPS = {{ long_choices|tojson }};
+let LP = [];
+function longMode() {
+  const pick = document.getElementById('longOrder').value === 'pick';
+  document.getElementById('longAuto').style.display = pick ? 'none' : '';
+  document.getElementById('longPick').style.display = pick ? '' : 'none';
+}
+function lpDraw() {
+  const ul = document.getElementById('lpList'); ul.innerHTML = '';
+  ALL_CLIPS.forEach(c => {
+    const i = LP.indexOf(c.file);
+    const li = document.createElement('li'); li.style.cursor = 'pointer';
+    if (i >= 0) { li.style.borderColor = 'var(--accent)'; li.style.background = 'rgba(155,92,255,.15)'; }
+    li.innerHTML = '<b style="min-width:22px;text-align:center">' + (i >= 0 ? i + 1 : '○') + '</b><span></span><small></small>';
+    li.querySelector('span').textContent = c.title;
+    li.querySelector('small').textContent = (c.folder ? '📁 ' + c.folder + ' · ' : '') + tfmt(c.len);
+    li.onclick = () => { const k = LP.indexOf(c.file); if (k >= 0) LP.splice(k, 1); else LP.push(c.file); lpDraw(); };
+    ul.appendChild(li);
+  });
+  document.getElementById('lpN').textContent = LP.length;
+  document.getElementById('lpLen').textContent = tfmt(LP.reduce((a, f) => a + ((ALL_CLIPS.find(c => c.file === f) || {}).len || 0), 0));
+}
+function openLongPick() {
+  ['edBox', 'cbBox'].forEach(id => document.getElementById(id).style.display = 'none');
+  document.getElementById('lpBox').style.display = ''; lpDraw(); document.getElementById('editModal').classList.add('open');
+}
+function lpDone() {
+  const box = document.getElementById('longFiles'); box.innerHTML = '';
+  LP.forEach(f => { const i = document.createElement('input'); i.type = 'hidden'; i.name = 'file'; i.value = f; box.appendChild(i); });
+  document.getElementById('longPicked').innerHTML = LP.length
+    ? '<b>' + LP.length + ' clips</b> chosen (' + document.getElementById('lpLen').textContent + ') - <a href="#" onclick="openLongPick();return false">change</a>'
+    : 'No clips chosen yet.';
+  closeEdit();
+}
+function longGo(form) {
+  if (document.getElementById('longOrder').value === 'pick' && LP.length < 2) { toast('Choose at least 2 clips first'); openLongPick(); return false; }
+  return true;
+}
+function longFromTicked() {
+  LP = picked(); document.getElementById('longOrder').value = 'pick'; longMode(); openLongPick();
+  document.getElementById('longForm').scrollIntoView({behavior: 'smooth', block: 'center'});
 }
 async function delClip(form) {
   // stop the preview first, so Windows lets go of the video file, then delete without reloading the page

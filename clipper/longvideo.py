@@ -41,10 +41,19 @@ def _normalise(src, out, w, h):
     return d
 
 
-def choose_clips(db, count=10, order="best", streamer="", skip_posted=True):
-    """Which clips go in: no long videos, no 👎, optionally only one streamer / not posted yet."""
+def choose_clips(db, count=10, order="best", streamer="", skip_posted=True, folder="", files=None):
+    """Which clips go in: no long videos, no 👎, optionally only one streamer / folder / not posted yet.
+    With `files`: exactly those clips, in that order."""
+    if files:
+        by_file = {c["files"][0]: c for c in db["clips"] if c.get("files") and not c.get("long")}
+        picked = [by_file[f] for f in dict.fromkeys(files) if f in by_file]
+        return [c for c in picked if (CLIPS_DIR / c["files"][0]).exists()]
     clips = [c for c in db["clips"] if not c.get("long") and c.get("files")
              and c.get("rating") != -1 and (CLIPS_DIR / c["files"][0]).exists()]
+    if folder == "_none":
+        clips = [c for c in clips if not c.get("folder")]
+    elif folder:
+        clips = [c for c in clips if c.get("folder") == folder]
     if streamer:
         clips = [c for c in clips if c.get("streamer") == streamer]
     if skip_posted:
@@ -60,10 +69,13 @@ def choose_clips(db, count=10, order="best", streamer="", skip_posted=True):
     return picked
 
 
-def make_long_video(count=10, order="best", streamer="", skip_posted=True, log=print):
+def make_long_video(count=10, order="best", streamer="", skip_posted=True, folder="", files=None, log=print):
     from .posting import make_title, _who  # here to avoid an import loop
     db = store.load()
-    picked = choose_clips(db, count, order, streamer, skip_posted)
+    picked = choose_clips(db, count, order, streamer, skip_posted, folder, files)
+    if len(picked) < 2 and files:
+        log("🎬 Pick at least 2 clips for a long video.")
+        return []
     if len(picked) < 2:
         log("🎬 Need at least 2 clips for a long video - scan for more clips first "
             "(or untick 'skip clips already posted').")

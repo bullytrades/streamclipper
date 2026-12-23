@@ -99,15 +99,21 @@ def index():
         shown = [c for c in db["clips"] if c.get("folder") == folder]
     else:
         folder, shown = "_all", db["clips"]
+    all_titles = _post_titles(db["clips"], db)
     clips = sorted(shown, key=(lambda c: c.get("score", 0)) if sort == "best" else (lambda c: c["created"]),
                    reverse=True)
     return render_template("index.html", db=db, clips=clips, platforms=store.PLATFORMS, live_running=live.running, sort=sort,
                            folder=folder, folder_counts=counts,
+                           long_choices=[{"file": c["files"][0], "folder": c.get("folder", ""),
+                                          "len": (c.get("end", 0) or 0) - (c.get("start", 0) or 0),
+                                          "title": all_titles.get(c["files"][0], c.get("title", "")).replace(" #shorts", "")}
+                                         for c in sorted(db["clips"], key=lambda c: c.get("created", 0), reverse=True)
+                                         if c.get("files") and not c.get("long")],
                            hosted=HOSTED, has_password=bool(PASSWORD), fresh=store.is_fresh(),
                            captions_ok=captions_available(), cookies=fetch.cookies_path(),
                            secret_cookies=fetch.cookies_path() == fetch.SECRET_COOKIES,
                            error=request.args.get("error"),
-                           post_titles=_post_titles(clips, db),
+                           post_titles=all_titles,
                            main_game=posting.channel_game({**db["settings"], "main_game": ""}))
 
 
@@ -230,8 +236,14 @@ def long_video():
         count = max(2, min(40, int(request.form.get("count", 10))))
     except ValueError:
         count = 10
-    _run(longvideo.make_long_video, count=count, order=request.form.get("order", "best"),
-         streamer=request.form.get("streamer", ""), skip_posted="skip_posted" in request.form)
+    order = request.form.get("order", "best")
+    files = request.form.getlist("file") if order == "pick" else None
+    if order == "pick" and len(files or []) < 2:
+        _log("🎬 Pick at least 2 clips for the long video (Pick → Clips I choose)")
+        return redirect(url_for("index"))
+    if not _run(longvideo.make_long_video, count=count, order=order, streamer=request.form.get("streamer", ""),
+                skip_posted="skip_posted" in request.form, folder=request.form.get("folder", ""), files=files):
+        _log("⏳ Still busy with something else - try again when it's done")
     return redirect(url_for("index"))
 
 
