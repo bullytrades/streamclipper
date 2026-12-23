@@ -103,6 +103,7 @@ def index():
 def _post_titles(clips, db):
     """Suggested title per clip - a clip that can't get one just shows its stream title."""
     out = {}
+    posting.title_plan(db["clips"], db["settings"], db["streamers"])  # every clip gets its own style
     for c in clips:
         try:
             if c.get("files"):
@@ -249,6 +250,7 @@ def clip_post_text():
     if not clip:
         return jsonify(error="not_found"), 404
     variant = request.args.get("v", "0")
+    posting.title_plan(db["clips"], db["settings"], db["streamers"])
     return jsonify(posting.post_text(clip, db["settings"], db["streamers"], int(variant) if variant.isdigit() else 0))
 
 

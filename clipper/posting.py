@@ -9,7 +9,7 @@ Every clip gets its own wording, and `variant` gives a fresh one ("🎲 New titl
 import hashlib
 import re
 
-from . import store, writer
+from . import store, titles, writer
 from .profiles import profile_url
 
 TITLE_MAX = 100       # YouTube's limit
@@ -226,9 +226,9 @@ def find_topic_key(clip):
 def find_topic(clip):
     """Title templates for the most specific thing that happened (scam, hacker, glitch...), or []."""
     text = " ".join([_said(clip), (clip.get("title") or "").lower()])
-    for words, titles in TOPICS:
+    for words, options in TOPICS:
         if any(_has(text, w) for w in words):
-            return titles
+            return options
     return []
 
 
@@ -296,31 +296,116 @@ def _fill(template, who, game, fam=""):
                     the_game=specific or (f"This {fam} game" if fam else "This game"), fam=fam or "Gaming")
 
 
-def title_options(clip, display, settings=None):
-    """Every title idea for a clip, best first."""
+def find_thing(clip):
+    """Something specific from the clip to build a title around ('the cops', 'a helicopter'), or None."""
+    text = " ".join([_said(clip), re.sub(r"^🔴 LIVE [^·]*· ", "", clip.get("title") or "").lower()])
+    for words, thing in titles.THINGS:
+        if any(_has(text, w) for w in words):
+            return thing
+    return None
+
+
+def title_candidates(clip, display, settings=None):
+    """Every title idea for a clip as (style, text), in this clip's own order.
+    Styles are mixed per clip, so one clip may lead with a quote, the next with a POV, the next with a topic."""
     settings = settings or {}
     mood, game, fam = find_mood(clip), find_game(clip, settings), channel_game(settings)
     emoji = {"scared": "😱", "rage": "😡", "win": "🔥", "fail": "💀"}.get(mood, "😂")
-    options = [_fill(t, display, game, fam) for t in find_topic(clip)]
-    if "{game_name}" in " ".join(find_topic(clip)) and not (game and game != fam):
-        options = [o for o in options if o and "RIP 🪦" not in o]
+    rng = writer.rng_for(clip)
     quote = best_quote(clip)
+    if quote and len(quote) > 60:
+        quote = ""
+    thing = find_thing(clip)
+
+    def fill(t):
+        if "{quote}" in t and not quote or "{thing}" in t and not thing:
+            return None
+        t = t.replace("{quote}", (quote or "").replace("{", "").replace("}", "")).replace("{thing}", thing or "")
+        out = _fill(t, display, game, fam)
+        return out[0].upper() + out[1:] if out else out
+
+    tiers = []  # (weight, [(style, text)...])
+    topic = find_topic(clip)
+    if topic:
+        tiers.append((3, [(t, fill(t)) for t in topic]))
+    if thing:
+        tiers.append((3, [(t, fill(t)) for t in rng.sample(titles.THING_TITLES, 5)]))
     if quote:
-        options.append(f"\"{quote}\" {emoji}")
-    pool = list(MOOD_TITLES[mood])
-    writer.rng_for(clip).shuffle(pool)
-    options += [_fill(t, display, game, fam) for t in pool]
-    options = [o for o in options if o]
-    if quote and display:
-        options.append(f"{display}: \"{quote}\" {emoji}")
-    # name the game when we know it and it isn't in the title yet
+        fits = [t for t in titles.QUOTE_TITLES
+                if mood in ("fail", "scared", "rage") or not any(w in t for w in ("famous last", "disaster"))]
+        tiers.append((3, [(t, fill(t)) for t in rng.sample(fits, min(4, len(fits)))]
+                      + [(f"q{emoji}", f"\"{quote}\" {emoji}")]))
+    for f, pool in titles.FAM_TITLES.items():
+        if fam == f or (f == "GTA" and fam == "GTA RP"):
+            tiers.append((1.5, [(t, fill(t)) for t in rng.sample(pool, 4)]))
+    pool = titles.MOOD_TITLES.get(mood, titles.MOOD_TITLES["hype"])
+    tiers.append((2, [(t, fill(t)) for t in rng.sample(pool, len(pool))]))
+    tiers = [(w, [x for x in items if x[1]]) for w, items in tiers]
+    tiers = [(w, items) for w, items in tiers if items]
+
     out = []
-    for o in options:
-        if game and game != fam and not _has(o.lower(), game.lower()) and len(o) < 60:
+    while tiers:  # draw styles at random (weighted) until every idea is used
+        i = rng.choices(range(len(tiers)), weights=[w for w, _ in tiers])[0]
+        out.append(tiers[i][1].pop(0))
+        tiers = [(w, items) for w, items in tiers if items]
+    if "{game_name}" in " ".join(topic) and not (game and game != fam):
+        out = [o for o in out if "RIP 🪦" not in o[1]]
+    # name the game when we know it and it isn't in the title yet
+    named = []
+    for style, o in out:
+        low = o.lower()
+        says_game = any(w in low for w in ("gta", "los santos", "roblox", " rp", (game or "?").lower()))
+        # name the game now and then, where it reads naturally (not after a full stop, not in POV/quotes)
+        if (game and game != fam and not says_game and len(o) < 55 and '"' not in o and ". " not in o and "…" not in o and "→" not in o
+                and not low.startswith(("pov", "nobody", "wait", "rate", "tag", "w or l", "watch"))
+                and writer.rng_for({"files": [style + o]}).random() < 0.4):
             m = EMOJI_END.match(o)
             o = f"{m.group(1)} in {game}{m.group(2)}" if m and '"' not in o else o + f" | {game}"
-        out.append(o)
-    return list(dict.fromkeys(out))
+        named.append((style, o))
+    seen, uniq = set(), []
+    for style, o in named:
+        if o not in seen:
+            seen.add(o)
+            uniq.append((style, o))
+    return uniq
+
+
+def title_options(clip, display, settings=None):
+    """Every title idea for a clip, best first."""
+    return [t for _, t in title_candidates(clip, display, settings)]
+
+
+# which idea each clip starts on, so clips next to each other never share a style or opening words
+_PLAN = {"key": None, "start": {}}
+
+
+def _opening(text):
+    return " ".join(re.sub(r"[^a-z0-9 ]", "", text.lower().replace("{who}", "")).split()[:2])
+
+
+def title_plan(clips, settings, streamers):
+    """{clip file: index of its first title idea}. Clips are walked oldest first; each one takes its first
+    idea whose style and opening words weren't used by the 25 clips before it."""
+    clips = sorted((c for c in clips if c.get("files") and not c.get("long")), key=lambda c: c.get("created", 0))
+    key = (tuple(c["files"][0] for c in clips), settings.get("channel_name"), settings.get("hashtags"),
+           settings.get("main_game"))
+    if _PLAN["key"] == key:
+        return _PLAN["start"]
+    start, recent = {}, []
+    for c in clips:
+        try:
+            _, _, display = _who(c, streamers)
+            cands = title_candidates(c, display, settings)
+        except Exception:  # noqa: BLE001 - one odd clip must not break the others
+            continue
+        used = {s for s, _ in recent[-25:]} | {o for _, o in recent[-25:]}
+        pick = next((i for i, (style, text) in enumerate(cands)
+                     if style not in used and _opening(text) not in used), 0)
+        start[c["files"][0]] = pick
+        if cands:
+            recent.append((cands[pick][0], _opening(cands[pick][1])))
+    _PLAN.update(key=key, start=start)
+    return start
 
 
 EMOJI_END = re.compile(r"^(.*?)(\s*[\U0001F000-\U0001FFFF\u2600-\u27BF]+)$")
@@ -328,7 +413,8 @@ EMOJI_END = re.compile(r"^(.*?)(\s*[\U0001F000-\U0001FFFF\u2600-\u27BF]+)$")
 
 def make_title(clip, display, vertical, settings=None, variant=0):
     options = title_options(clip, display, settings)
-    base = options[variant % len(options)]
+    first = _PLAN["start"].get((clip.get("files") or [""])[0], 0)
+    base = options[(first + variant) % len(options)]
     game, fam = find_game(clip, settings or {}), channel_game(settings)
     tags = []
     main = fam or ("Roblox" if game == "Roblox" or game in GAMES else "")
@@ -434,7 +520,7 @@ def post_text(clip, settings, streamers, variant=0):
         tags=tags, variant=variant)
     caption = writer.tiktok_caption(clip, title=clean_title, quote=best_quote(clip), mood=mood, tags=tags,
                                     display=display, platform=PLATFORM_NAMES.get(plat, plat or ""),
-                                    variant=variant)
+                                    variant=variant, fam=fam, thing=find_thing(clip), channel=channel)
 
     keywords = []
     if display:

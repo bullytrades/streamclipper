@@ -286,14 +286,48 @@ def hashtags(core, mood, user_tags, variant_clip, variant=0, limit=8, fam="Roblo
     return list(dict.fromkeys(tags))[:limit]
 
 
-def tiktok_caption(clip, *, title, quote, mood, tags, display, platform, variant=0):
+# TikTok captions: a short hook, sometimes a second line, a reason to comment, tags. Mixed per clip.
+TT_HOOKS = {
+    "scared": ["Turn your sound ON 🔊😱", "Not the scream at the end 😭", "I would've quit right there 💀", "My heart can't take this 😨"],
+    "rage": ["The way bro snapped 😭", "This is how controllers break 💀", "3… 2… 1… RAGE 😡", "Bro was so calm 5 seconds before 😭"],
+    "win": ["Tell me this isn't clean 🔥", "Watch it twice, you'll see 👀🔥", "Nobody's doing it like this 😮‍💨", "This deserves a replay 🔁🔥"],
+    "fail": ["It all went wrong SO fast 😭", "The confidence though 💀", "Why would you do that 😭", "Instant karma 💀"],
+    "funny": ["I can't breathe 😭😭", "Watch till the end 💀", "The timing 😭", "Why is this so funny 😭"],
+    "chat": ["Chat lost it 💀", "Chat was NOT ready 😭", "The chat after this 💀"],
+    "hype": ["Wait for it… 👀", "Watch till the end 😭", "This happened LIVE 😳", "No way this was real 😳"],
+}
+TT_THING = ["Nobody does {thing} like this 💀", "{thing} never goes well 😭", "Why is it ALWAYS {thing} 💀", "{thing} got out of hand 😭"]
+TT_FAM = {
+    "GTA": ["Only in Los Santos 🌴", "GTA RP is undefeated 😭", "Just another day in Los Santos 💀", "Los Santos never sleeps 🌃"],
+    "Roblox": ["Only on Roblox 💀", "Roblox is undefeated 😭", "Roblox players are something else 😭"],
+}
+TT_BAIT = ["Send this to your friend who does this 😭", "Comment 💀 if you watched it twice", "Part 2? 👀",
+           "Rate it 1-10 👇", "Who are you in this clip? 👇", "W or L? 👇", "Tag someone who needs to see this 😂",
+           "Follow for part 2 🔔", "Be honest… would you survive? 👇", ""]
+
+
+def tiktok_caption(clip, *, title, quote, mood, tags, display, platform, variant=0, fam="", thing=None, channel=""):
     rng = rng_for(clip, variant + 202)
-    first = rng.choice([title] * 2 + ([f"\"{quote}\" 💀"] if quote and len(quote) < 80 else []))
-    parts = [first]
-    if rng.random() < 0.5:
-        parts.append(rng.choice(QUESTIONS[mood]))
+    hooks = [title] * 2 + list(TT_HOOKS.get(mood, TT_HOOKS["hype"]))
+    if quote and len(quote) < 80:
+        hooks += [f"\"{quote}\" 💀", f"\"{quote}\" 😭"]
+    if thing:
+        hooks += [t.replace("{thing}", thing) for t in TT_THING]
+    first = rng.choice(hooks)
+    first = first[0].upper() + first[1:]
+    extra = []
+    if first != title and rng.random() < 0.5:
+        extra.append(title)  # the title as a second line when the hook isn't the title
+    fam_lines = TT_FAM.get("GTA" if fam in ("GTA", "GTA RP") else fam, [])
+    if fam_lines and rng.random() < 0.35:
+        extra.append(rng.choice(fam_lines))
+    bait = rng.choice(TT_BAIT + list(QUESTIONS[mood]))
+    if bait:
+        extra.append(bait)
+    if channel and rng.random() < 0.25:
+        extra.append(rng.choice([f"Follow {channel} for daily clips 🔔", f"More on {channel} 🔔"]))
     tt = [t for t in tags if t != "#shorts"][:6]
-    text = " ".join(parts) + "\n" + " ".join(tt) + " " + rng.choice(TIKTOK_FYP)
+    text = "\n".join([first] + extra[:2]) + "\n" + " ".join(tt) + " " + rng.choice(TIKTOK_FYP)
     if display:
-        text += f"\n🎥 {display} on {platform}"
+        text += f"\n🎥 {display} on {platform}" if rng.random() < 0.6 else f"\n🎥 Credit: {display} ({platform})"
     return text
