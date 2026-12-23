@@ -35,7 +35,8 @@ def process_video(url, streamer="manual", title=None, settings=None, keep_downlo
                                      before=int(s["clip_before"]), after=int(s["clip_after"]),
                                      sensitivity=float(s["sensitivity"]),
                                      chat_weight=float(s["chat_weight"]),
-                                     skip_ends=bool(s.get("skip_intro_outro", True)), allowed=allowed)
+                                     skip_ends=bool(s.get("skip_intro_outro", True)), allowed=allowed,
+                                     action_max=int(s.get("action_max_seconds", 180)))
     mask = masks[0] if masks else None
     if mask is not None and not mask.any():
         log("  ⏭ skipped: this stream wasn't gameplay of your loadout's game (e.g. Just Chatting)")

@@ -13,6 +13,7 @@ DEFAULT_SETTINGS = {
     "clips_per_video": 5,       # how many highlights to cut from each video
     "clip_before": 12,          # seconds of lead-in before the peak
     "clip_after": 18,           # seconds kept after the peak
+    "action_max_seconds": 180,  # a fight / chase keeps the clip going until it's over, up to this long
     "videos_per_scan": 2,       # latest N videos checked per streamer
     "vertical": True,           # also export 9:16 versions for TikTok/Shorts (needed to post as a Short)
     "sensitivity": 2.0,         # z-score threshold; lower = more clips

@@ -192,6 +192,7 @@
         <option value="45,90">Long (~2-3 min)</option><option value="">Custom</option></select></label>
       <label>Seconds before peak <input type="number" name="clip_before" min="1" value="{{ db.settings.clip_before }}"></label>
       <label>Seconds after peak <input type="number" name="clip_after" min="1" value="{{ db.settings.clip_after }}"></label>
+      <label>Fights &amp; chases: keep clipping until it's over, up to (sec) <input type="number" name="action_max_seconds" min="30" max="600" value="{{ db.settings.action_max_seconds }}"></label>
       <label>Videos per streamer <input type="number" name="videos_per_scan" min="1" value="{{ db.settings.videos_per_scan }}"></label>
       <label>Sensitivity (lower = more) <input type="number" step="0.1" name="sensitivity" value="{{ db.settings.sensitivity }}"></label>
       <label>Max live clips per hour <input type="number" name="live_clips_per_hour" min="1" value="{{ db.settings.live_clips_per_hour }}"></label>

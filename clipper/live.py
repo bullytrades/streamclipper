@@ -516,9 +516,9 @@ class LiveWatcher(threading.Thread):
 
     def _add_segment(self, path):
         try:
-            loud = detect.audio_loudness(path) if path.stat().st_size > 0 else np.zeros(0)
+            loud, hits = detect.audio_features(path) if path.stat().st_size > 0 else (np.zeros(0), np.zeros(0))
         except (subprocess.CalledProcessError, OSError) as e:
-            loud = np.zeros(0)  # unreadable piece (cut off mid-write) - skip it, keep the rest
+            loud, hits = np.zeros(0), np.zeros(0)  # unreadable piece (cut off mid-write) - skip it, keep the rest
             err = (getattr(e, "stderr", b"") or b"").decode("utf-8", "ignore").strip().splitlines()
             self.bad_pieces = getattr(self, "bad_pieces", 0) + 1
             if self.bad_pieces in (1, 10, 100):
@@ -529,9 +529,11 @@ class LiveWatcher(threading.Thread):
         if len(loud) == 0:
             path.unlink(missing_ok=True)
             return
-        self.buf.append((path, self.total, loud))
+        self.buf.append((path, self.total, loud, hits))
+        # keep enough behind the newest second for the longest fight clip
+        keep = max(BUFFER_SECONDS, int(store.load()["settings"].get("action_max_seconds", 180)) + 150)
         self.total += len(loud)
-        while len(self.buf) > 1 and self.total - self.buf[0][1] - len(self.buf[0][2]) >= BUFFER_SECONDS:
+        while len(self.buf) > 1 and self.total - self.buf[0][1] - len(self.buf[0][2]) >= keep:
             old, *_ = self.buf.popleft()
             old.unlink(missing_ok=True)
         self.chat.prune(self.t0 + self.buf[0][1] - 60)
@@ -550,7 +552,9 @@ class LiveWatcher(threading.Thread):
         buf_start = self.buf[0][1]
         loud = np.concatenate([b[2] for b in self.buf])
         chat = self.chat.series(self.t0 + buf_start, len(loud))
-        score, audio_z, chat_z = detect.score_series(loud, chat, s["chat_weight"])
+        action = detect.action_level(loud, np.concatenate([b[3] for b in self.buf]))
+        score, audio_z, chat_z = detect.score_series(loud, chat, s["chat_weight"], action)
+        action_max = int(s.get("action_max_seconds", 180))
         only_game = bool(s.get("gameplay_only", True))
         mask = self._game_mask(buf_start, len(loud)) if only_game else None
         if mask is not None:
@@ -575,11 +579,17 @@ class LiveWatcher(threading.Thread):
             return
         taken = [p - buf_start for p in self.peaks]
         moments = detect.pick_moments(score, audio_z, chat_z, count, before, after,
-                                      sens, lo=lo, hi=hi, taken=taken, loud=loud)
+                                      sens, lo=lo, hi=hi, taken=taken, loud=loud,
+                                      action=action, action_max=action_max)
         files = [b[0] for b in self.buf]
         stamp = datetime.fromtimestamp(self.t0).strftime("%Y-%m-%d %H:%M")
         made = []
         for m in moments:
+            if (not final and action is not None and m["end"] >= len(loud) - 2
+                    and float(action[-detect.CALM_END:].max()) >= 0.8 and m["end"] - m["start"] < action_max):
+                # the fight / chase is still going: wait for it to end, then clip the whole thing
+                self.scanned_upto = min(self.scanned_upto, buf_start + m["start"])
+                break
             abs_peak = buf_start + m["peak"]
             hhmmss = time.strftime("%H:%M:%S", time.gmtime(abs_peak))
             name = f"LIVE_{self.slug}_{datetime.now():%Y%m%d_%H%M%S}"
