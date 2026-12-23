@@ -191,6 +191,106 @@ def start_chat(platform, name, stop, log):
 
 # ----------------------------------------------------------------------------- recorder
 
+class HlsRecorder(threading.Thread):
+    """Records an HLS live (Twitch, Kick) by fetching the 2-second pieces itself and joining them
+    into ~30 s files. A dropped connection only means that one piece is fetched again - ffmpeg's own
+    reader can hang for good on Windows when Twitch resets the connection (error -10054).
+    Looks like a Popen to the code that uses it: poll(), wait(), terminate(), kill()."""
+
+    def __init__(self, url, headers, pattern, errlog):
+        super().__init__(daemon=True)
+        self.url, self.headers, self.pattern, self.errlog = url, dict(headers or {}), pattern, errlog
+        self.headers.setdefault("User-Agent", "Mozilla/5.0")
+        self.halt = threading.Event()
+        self.code = None
+        self.start()
+
+    def _get(self, url, tries=4):
+        import urllib.request
+        last = None
+        for i in range(tries):
+            if self.halt.is_set():
+                return None
+            try:
+                req = urllib.request.Request(url, headers=self.headers)
+                with urllib.request.urlopen(req, timeout=15) as r:
+                    return r.read()
+            except Exception as e:  # noqa: BLE001 - reset / timeout / 5xx: try again
+                last = e
+                if getattr(e, "code", 0) in (403, 404, 410):
+                    break  # gone (stream ended or the link expired)
+                self.halt.wait(min(4, 0.5 * 2 ** i))
+        self.errlog.write(f"fetch failed: {str(last)[:200]}\n")
+        self.errlog.flush()
+        raise last
+
+    def run(self):
+        from urllib.parse import urljoin
+        done, piece, out, length, misses = set(), 0, None, 0.0, 0
+        try:
+            while not self.halt.is_set():
+                t = time.time()
+                try:
+                    text = self._get(self.url).decode("utf-8", "ignore")
+                    misses = 0
+                except Exception as e:  # noqa: BLE001
+                    misses += 1
+                    if getattr(e, "code", 0) in (403, 404, 410) or misses >= 8:
+                        break  # the stream is over (or unreachable for a while): let the caller check
+                    continue
+                seq, dur, new_part = 0, 2.0, False
+                for line in text.splitlines():
+                    line = line.strip()
+                    if line.startswith("#EXT-X-MEDIA-SEQUENCE:"):
+                        seq = int(line.split(":", 1)[1] or 0)
+                    elif line.startswith("#EXTINF:"):
+                        try:
+                            dur = float(line[8:].split(",")[0])
+                        except ValueError:
+                            dur = 2.0
+                    elif line.startswith("#EXT-X-DISCONTINUITY"):
+                        new_part = True  # e.g. an ad starts/ends: begin a new file so timestamps stay clean
+                    elif line and not line.startswith("#"):
+                        if seq not in done:
+                            done.add(seq)
+                            try:
+                                data = self._get(urljoin(self.url, line))
+                            except Exception:  # noqa: BLE001 - lost this one piece, keep going
+                                data = None
+                            if data:
+                                if out is not None and (length >= SEGMENT_SECONDS or (new_part and length > 0)):
+                                    out.close()
+                                    out, piece, length = None, piece + 1, 0.0
+                                if out is None:
+                                    out = open(self.pattern % piece, "wb")
+                                out.write(data)
+                                length += dur
+                            new_part = False
+                        seq += 1
+                if "#EXT-X-ENDLIST" in text:
+                    break
+                self.halt.wait(max(0.5, 2 - (time.time() - t)))
+        finally:
+            if out is not None:
+                out.close()
+            self.code = 0
+
+    # Popen-like
+    def poll(self):
+        return self.code if not self.is_alive() else None
+
+    def wait(self, timeout=None):
+        self.join(timeout)
+        if self.is_alive():
+            raise subprocess.TimeoutExpired("hls", timeout)
+        return self.code
+
+    def terminate(self):
+        self.halt.set()
+
+    kill = terminate
+
+
 class LiveWatcher(threading.Thread):
     def __init__(self, platform, name, log=print):
         super().__init__(daemon=True)
@@ -257,6 +357,10 @@ class LiveWatcher(threading.Thread):
         part = 0
 
         def start(stream):
+            errlog.write(f"--- part {part} at {datetime.now():%H:%M:%S}\n")
+            errlog.flush()
+            if ".m3u8" in stream["url"]:
+                return HlsRecorder(stream["url"], stream["headers"], str(session / f"p{part:03d}_%05d.ts"), errlog)
             cmd = ["ffmpeg", "-v", "error", "-reconnect", "1", "-reconnect_streamed", "1",
                    "-reconnect_delay_max", "5"]
             if stream["headers"]:
@@ -264,8 +368,6 @@ class LiveWatcher(threading.Thread):
             cmd += ["-i", stream["url"], "-map", "0:v?", "-map", "0:a?", "-c", "copy",
                     "-f", "segment", "-segment_format", "matroska", "-segment_time", str(SEGMENT_SECONDS),
                     "-reset_timestamps", "1", str(session / f"p{part:03d}_%05d.mkv")]
-            errlog.write(f"--- part {part} at {datetime.now():%H:%M:%S}\n")
-            errlog.flush()
             return subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=errlog)
 
         def last_error():
@@ -276,6 +378,10 @@ class LiveWatcher(threading.Thread):
             return lines[-1][:160] if lines else ""
 
         def stop_ffmpeg(proc):
+            if isinstance(proc, HlsRecorder):
+                proc.terminate()
+                proc.join(30)
+                return
             try:  # ask ffmpeg to finish the file properly ("q"), so the last piece isn't broken
                 proc.stdin.write(b"q")
                 proc.stdin.close()
@@ -305,7 +411,7 @@ class LiveWatcher(threading.Thread):
         self._check_category(stream.get("category"))
         self.next_cat_check = time.time() + 90
         self.status = "recording"
-        seg = lambda i: session / f"p{part:03d}_{i:05d}.mkv"  # noqa: E731
+        seg = lambda i: session / f"p{part:03d}_{i:05d}.{'ts' if isinstance(proc, HlsRecorder) else 'mkv'}"  # noqa: E731
         k = 0
         progress = time.time()       # last time a finished piece came in
         drops = 0                    # recorder restarts in a row without any new video
@@ -366,6 +472,8 @@ class LiveWatcher(threading.Thread):
         finally:
             if proc.poll() is None:
                 proc.kill()
+                if isinstance(proc, HlsRecorder):
+                    proc.join(30)
             chat_stop.set()
             try:  # keep the recorder's messages of the last live, to see what went wrong if it did
                 errlog.flush()
