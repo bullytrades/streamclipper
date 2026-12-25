@@ -555,6 +555,9 @@ class LiveWatcher(threading.Thread):
         elif self.platform == "kick" and category is None and self.game_log:
             stream = get_stream(self.platform, self.name)  # Kick says it in the stream info
             category = stream and stream.get("category")
+        elif self.platform not in ("twitch", "kick"):
+            # YouTube / TikTok only say "Gaming", "Entertainment"... - never which game, so don't judge by it
+            category = None
         if not category:
             if not self.game_log:
                 self.game_log.append((time.time(), None))

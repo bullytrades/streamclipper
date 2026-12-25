@@ -21,6 +21,9 @@ NOT_GAMEPLAY = {
     "software and game development", "politics", "slots", "virtual casino", "co-working & studying",
     "animals, aquariums, and zoos", "dj", "casino",
 }
+# labels that don't say which game (YouTube's categories)
+GENERIC = {"gaming", "games", "video games", "entertainment", "people & blogs", "people and blogs", "comedy",
+           "howto & style", "film & animation", "education", "nonprofits & activism"}
 # category names that count as the loadout's game (GTA 6 only: GTA V is where the RP servers are)
 GAME_PATTERNS = {"GTA 6": r"grand theft auto (vi|6)\b|\bgta ?(vi|6)\b",
                  "GTA V": r"grand theft auto (v|5)\b|\bgta ?(v|5)\b"}
@@ -34,6 +37,8 @@ def category_ok(category, settings):
         return None
     from .posting import channel_game
     cat = category.strip().lower()
+    if cat in GENERIC:  # says nothing about which game
+        return None
     fam = channel_game(settings)
     if fam == "IRL":  # an IRL channel wants the opposite: real life, not games
         return cat in NOT_GAMEPLAY or "irl" in cat or "chatting" in cat
