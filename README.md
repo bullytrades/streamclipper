@@ -92,6 +92,14 @@ Set the loadout's **Game** to `IRL` (a channel name with "IRL" or "Streets" in i
 - **TikTok layout:** Auto uses *Zoom* for IRL (people bigger). Settings → TikTok layout also has Fit and Fill.
 - Titles, captions and hashtags are written for IRL (#irl, #irlclips…, no game words).
 
+## Find popular streamers
+**🔥 Find popular streamers** (under Streamers) shows who's live right now with the most viewers for the current loadout's kind of channel (IRL, Roblox, GTA 6…), on **Kick, Twitch and YouTube**, plus a few hand-picked well-known names. Tap **➕ Add**. Switch loadout to see that channel's list. TikTok doesn't share its live lists, so add TikTok names by hand.
+
+## Live chat, follow the person, bleeping
+- **Live chat:** while recording a live, Twitch, **Kick** and TikTok chat is read too - floods of KEKW / LMAO / 💀 / "CLIP IT" help pick moments.
+- **Follow the person (TikTok layout):** for IRL, the 9:16 clip follows the streamer's face so they stay in frame. If there's no steady face (camera pointing away), it uses Zoom instead.
+- **Bleep:** slurs (or slurs + strong swears) get a beep and show masked in the captions (n****). Needs Auto captions.
+
 ## Skipping boring moments
 Every moment is checked before it becomes a clip. With **Auto captions** on, it listens to what's said: reactions (laughing, screaming, "no way", "let's go", swearing, "they're shooting") count for it, and streamer chores count against it (thanking subs/donations, "follow", ads, explaining settings, long calm talking). Fights and chases count for it too. Boring moments are skipped and shown in Activity ("⏭ skipped a boring moment…"). A dull video now gives *fewer* clips instead of weak ones.
 - **Settings → How picky:** Relaxed (more clips), Normal, or Picky (only the best).

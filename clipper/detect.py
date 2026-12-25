@@ -17,7 +17,7 @@ SAMPLE_RATE = 16000
 FUNNY = re.compile(
     r"(kekw|lul|lmf?ao|lol+|omegalul|icant|💀|😂|🤣|haha+|xd|dead|crying|pepelaugh|kappa|bruh"
     r"|tears_of_joy|rolling_on_the_floor|skull|joy:)", re.I)
-HYPE = re.compile(r"(pog|poggers|w+\b|clip (it|that)|clipped|no way|holy|insane|omg|letsgo|lets go|🔥)", re.I)
+HYPE = re.compile(r"(pog|poggers|\bw+\b|clip (it|that)|clipped|no way|holy|insane|omg|letsgo|lets go|🔥|😱|😳)", re.I)
 
 
 def audio_features(video_path):

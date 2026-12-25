@@ -3,5 +3,9 @@ yt-dlp[default]>=2025.11
 deno
 flask>=3.0
 numpy>=1.24
+# follow-the-person TikTok layout for IRL (face finding)
+opencv-python-headless>=4.8,<5
+# Kick live chat
+websockets>=12
 # optional: lets live mode read TikTok LIVE comments/gifts (otherwise TikTok live uses audio only)
 TikTokLive

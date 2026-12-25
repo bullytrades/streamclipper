@@ -141,6 +141,30 @@ def add():
     return redirect(url_for("index"))
 
 
+@app.get("/discover/data")
+def discover_data():
+    """Popular streamers for the current loadout's kind of channel (IRL, Roblox, GTA 6…)."""
+    from . import discover
+    from .posting import channel_game
+    db = store.load()
+    fam = channel_game(db["settings"]) or ""
+    data = discover.popular(fam, refresh=request.args.get("refresh") == "1")
+    saved = [f"{s['platform']}/{s['name'].lower()}" for s in db["streamers"]]
+    return jsonify(fam=fam or "Just Chatting", loadout=db.get("loadout", ""), data=data, saved=saved)
+
+
+@app.post("/discover/add")
+def discover_add():
+    try:
+        store.add_streamer(request.form["name"], request.form["platform"],
+                           profile={"found": True, "display": request.form.get("display", ""),
+                                    "avatar": request.form.get("avatar", "")})
+    except ValueError as e:
+        return jsonify(ok=False, error=str(e))
+    live.sync()
+    return jsonify(ok=True)
+
+
 @app.get("/lookup")
 def lookup():
     """Profile card data for the streamer being typed (or a saved one)."""

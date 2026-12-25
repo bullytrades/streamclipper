@@ -107,6 +107,14 @@
   .cb-list li button { padding:4px 10px }
   .cb-list li button:disabled { opacity:.3; cursor:default }
   .editbtn { background:#3a3a46 }
+  .dv-tabs { display:flex; gap:6px; margin:8px 0; flex-wrap:wrap }
+  .dv-tabs button { padding:6px 12px; font-size:14px; background:transparent; border:1px solid var(--line); color:var(--muted) }
+  .dv-tabs button.on { background:var(--accent); color:#fff; border-color:var(--accent) }
+  .dv-row { display:flex; align-items:center; gap:10px; padding:8px; border:1px solid var(--line); border-radius:10px; margin-bottom:6px }
+  .dv-row img, .dv-row .ph { width:36px; height:36px; border-radius:50%; flex:none; object-fit:cover; background:#333; display:flex; align-items:center; justify-content:center; font-weight:700 }
+  .dv-row .info { flex:1; min-width:0 } .dv-row .info div { overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+  .dv-row .info small { color:var(--muted) } .dv-row .vw { color:#ff4d6d; font-weight:700; font-size:13px; white-space:nowrap }
+  .dv-row button { padding:6px 12px; flex:none } .dv-row button:disabled { opacity:.5 }
   #postModal { position:fixed; inset:0; background:#000a; display:none; align-items:flex-end; justify-content:center; z-index:50 }
   #postModal.open { display:flex }
   @media (min-width:700px){ #postModal { align-items:center } }
@@ -173,6 +181,7 @@
           <button class="x" title="remove">✕</button></form></li>
     {% else %}<li class="s" style="color:var(--muted)">No streamers yet</li>{% endfor %}
     </ul>
+    <div class="row"><button type="button" class="ghost" style="flex:1" onclick="openDiscover()">🔥 Find popular streamers</button></div>
     <form method="post" action="/scan" class="row"><button style="flex:1">🔎 Scan videos for new clips</button></form>
     <form method="post" action="/live" class="row"><button style="flex:1" class="{{ 'stop' if live_running else 'live' }}">
       {{ '⏹ Stop watching live streams' if live_running else '🔴 Watch & clip LIVE streams' }}</button></form>
@@ -240,9 +249,13 @@
       <label>Max live clips per hour <input type="number" name="live_clips_per_hour" min="1" value="{{ db.settings.live_clips_per_hour }}"></label>
       <label>Check if live every (min) <input type="number" step="0.5" name="live_check_minutes" min="0.5" value="{{ db.settings.live_check_minutes }}"></label>
       <label>Also make vertical (TikTok) <input type="checkbox" name="vertical" {% if db.settings.vertical %}checked{% endif %}></label>
-      <label>TikTok layout <select name="vertical_style">
-        {% for v, t in [("auto", "Auto (Zoom for IRL, Fit for games)"), ("fit", "Fit - whole picture, blurred bars"), ("zoom", "Zoom - bigger, sides cut a bit"), ("fill", "Fill - full screen, middle only")] %}
+      <label>Bleep (needs Auto captions) <select name="bleep">
+        {% for v, t in [("slurs", "Slurs"), ("all", "Slurs + strong swears"), ("off", "Off")] %}
+        <option value="{{ v }}" {{ 'selected' if db.settings.bleep == v }}>{{ t }}</option>{% endfor %}</select></label>
+      <label>TikTok layout <select name="vertical_style" style="max-width:170px">
+        {% for v, t in [("auto", "Auto"), ("follow", "Follow the person"), ("fit", "Fit (whole picture)"), ("zoom", "Zoom (bigger)"), ("fill", "Fill (middle only)")] %}
         <option value="{{ v }}" {{ 'selected' if db.settings.vertical_style == v }}>{{ t }}</option>{% endfor %}</select></label>
+      <div class="hint">Auto = Follow the person for IRL (keeps their face in frame), Fit for games.</div>
       {% if not hosted %}<label>Start with Windows (clips live streams in the background) <input type="checkbox" name="start_with_windows" {% if db.settings.start_with_windows %}checked{% endif %}></label>{% endif %}
       <label>Only gameplay (skip Just Chatting &amp; just-talking parts) <input type="checkbox" name="gameplay_only" {% if db.settings.gameplay_only %}checked{% endif %}></label>
       {% set qb = db.settings.quality_bar|float %}
@@ -352,6 +365,13 @@
     <label style="display:flex;gap:8px;align-items:center;margin-top:8px;font-size:14px"><input type="checkbox" id="edKeepOrig" style="width:auto"> Keep the original too (save the trimmed one as a new clip)</label>
     <button class="big" id="edSave" onclick="edSave()">💾 Save trimmed clip</button>
     <button class="ghost big" style="margin-top:6px" onclick="closeEdit()">Cancel</button>
+  </div>
+  <div class="pm" id="dvBox" style="display:none">
+    <h3>🔥 Popular streamers <small id="dvFam" style="color:var(--muted);font-weight:400"></small></h3>
+    <div class="hint">Who's live right now with the most viewers, for this loadout's kind of channel. Change the loadout to see other lists.</div>
+    <div class="dv-tabs" id="dvTabs"></div>
+    <div id="dvList" style="max-height:52vh;overflow:auto"></div>
+    <div class="ed-row"><button type="button" class="ghost" onclick="loadDiscover(true)">↻ Refresh</button><button type="button" class="ghost" onclick="closeEdit();location.reload()">Done</button></div>
   </div>
   <div class="pm" id="lpBox" style="display:none">
     <h3>🎯 Choose clips for the long video</h3>
@@ -483,7 +503,7 @@ function edDraw() {
 }
 function openEdit(file) {
   ED.file = file; document.getElementById('edBox').style.display = ''; document.getElementById('cbBox').style.display = 'none';
-  document.getElementById('lpBox').style.display = 'none';
+  document.getElementById('lpBox').style.display = 'none'; document.getElementById('dvBox').style.display = 'none';
   document.getElementById('edKeepOrig').checked = false;
   edVideo.src = '/clips/' + encodeURIComponent(file);
   edVideo.onloadedmetadata = () => { ED.len = edVideo.duration; ED.s = 0; ED.e = ED.len; edDraw(); };
@@ -539,7 +559,7 @@ function openCombine() {
     return {file: f, title: card ? (card.querySelector('.t') || {}).textContent || f : f, len: v && isFinite(v.duration) ? v.duration : 0};
   });
   document.getElementById('edBox').style.display = 'none'; document.getElementById('cbBox').style.display = '';
-  document.getElementById('lpBox').style.display = 'none';
+  document.getElementById('lpBox').style.display = 'none'; document.getElementById('dvBox').style.display = 'none';
   cbDraw(); document.getElementById('editModal').classList.add('open');
 }
 async function cbSave() {
@@ -550,6 +570,60 @@ async function cbSave() {
     if (!j.ok) throw new Error(j.error);
     toast('Combined ✓ ' + tfmt(j.length) + ' long'); setTimeout(() => location.reload(), 600);
   } catch (e) { toast(e.message || 'Couldn\'t combine'); b.disabled = false; b.textContent = '🔗 Combine into one clip'; }
+}
+// ---------- discover popular streamers
+let DV = null, DV_TAB = 'kick';
+const DV_NAMES = {kick: 'Kick', twitch: 'Twitch', youtube: 'YouTube', tiktok: 'TikTok'};
+function openDiscover() {
+  ['edBox', 'cbBox', 'lpBox'].forEach(id => document.getElementById(id).style.display = 'none');
+  document.getElementById('dvBox').style.display = '';
+  document.getElementById('editModal').classList.add('open');
+  if (!DV) loadDiscover(false); else dvDraw();
+}
+async function loadDiscover(refresh) {
+  document.getElementById('dvList').innerHTML = '<div class="hint">⏳ Looking up who\'s live… (takes a few seconds)</div>';
+  try { DV = await (await fetch('/discover/data' + (refresh ? '?refresh=1' : ''))).json(); }
+  catch (e) { document.getElementById('dvList').innerHTML = '<div class="hint">Couldn\'t load the lists - try again.</div>'; return; }
+  dvDraw();
+}
+function fmtViewers(n) { return n >= 1000 ? (n / 1000).toFixed(n >= 10000 ? 0 : 1) + 'K' : String(n); }
+function dvDraw() {
+  document.getElementById('dvFam').textContent = '· ' + DV.fam + (DV.loadout ? ' (' + DV.loadout + ')' : '');
+  const tabs = document.getElementById('dvTabs'); tabs.innerHTML = '';
+  Object.keys(DV_NAMES).forEach(p => {
+    const b = document.createElement('button'); b.type = 'button'; b.textContent = DV_NAMES[p];
+    const n = ((DV.data[p] || {}).live || []).length; if (n) b.textContent += ' (' + n + ')';
+    if (p === DV_TAB) b.className = 'on';
+    b.onclick = () => { DV_TAB = p; dvDraw(); }; tabs.appendChild(b);
+  });
+  const d = DV.data[DV_TAB] || {live: [], famous: []}, list = document.getElementById('dvList'); list.innerHTML = '';
+  const row = (r, live) => {
+    const div = document.createElement('div'); div.className = 'dv-row';
+    const pic = r.avatar ? Object.assign(document.createElement('img'), {src: r.avatar, referrerPolicy: 'no-referrer', loading: 'lazy'})
+                         : Object.assign(document.createElement('span'), {className: 'ph', textContent: (r.display || r.name)[0].toUpperCase()});
+    const info = document.createElement('div'); info.className = 'info';
+    const top = document.createElement('div'); top.textContent = r.display || r.name; info.appendChild(top);
+    const sub = document.createElement('div'); sub.innerHTML = '<small></small>'; sub.firstChild.textContent = live ? r.title : 'well-known (hand-picked)'; info.appendChild(sub);
+    div.append(pic, info);
+    if (live) { const v = document.createElement('span'); v.className = 'vw'; v.textContent = '🔴 ' + fmtViewers(r.viewers); div.appendChild(v); }
+    const b = document.createElement('button'); b.type = 'button';
+    const saved = DV.saved.includes(DV_TAB + '/' + r.name.toLowerCase());
+    b.textContent = saved ? '✓ Added' : '➕ Add'; b.disabled = saved;
+    b.onclick = async () => {
+      b.disabled = true; b.textContent = '…';
+      const body = new FormData(); body.append('platform', DV_TAB); body.append('name', r.name);
+      body.append('display', r.display || ''); body.append('avatar', r.avatar || '');
+      const j = await (await fetch('/discover/add', {method: 'POST', body})).json();
+      if (j.ok) { DV.saved.push(DV_TAB + '/' + r.name.toLowerCase()); b.textContent = '✓ Added'; toast('Added ' + (r.display || r.name)); }
+      else { b.disabled = false; b.textContent = '➕ Add'; toast(j.error); }
+    };
+    div.appendChild(b); list.appendChild(div);
+  };
+  if (d.live.length) { const h = document.createElement('div'); h.className = 'hint'; h.textContent = '🔴 Live now - most viewers first'; list.appendChild(h); d.live.forEach(r => row(r, true)); }
+  else if (d.error) { const h = document.createElement('div'); h.className = 'hint'; h.textContent = d.error.startsWith('TikTok') ? d.error : 'Couldn\'t get the live list right now (' + d.error + ')'; list.appendChild(h); }
+  else { const h = document.createElement('div'); h.className = 'hint'; h.textContent = 'Nobody live in this category right now.'; list.appendChild(h); }
+  const fam = d.famous.filter(n => !d.live.some(r => r.name.toLowerCase() === n.toLowerCase()));
+  if (fam.length) { const h = document.createElement('div'); h.className = 'hint'; h.style.marginTop = '10px'; h.textContent = '⭐ Well-known names (check them - lists go out of date)'; list.appendChild(h); fam.forEach(n => row({name: n, display: n}, false)); }
 }
 // ---------- long video: choose the clips
 const ALL_CLIPS = {{ long_choices|tojson }};
@@ -575,7 +649,7 @@ function lpDraw() {
   document.getElementById('lpLen').textContent = tfmt(LP.reduce((a, f) => a + ((ALL_CLIPS.find(c => c.file === f) || {}).len || 0), 0));
 }
 function openLongPick() {
-  ['edBox', 'cbBox'].forEach(id => document.getElementById(id).style.display = 'none');
+  ['edBox', 'cbBox', 'dvBox'].forEach(id => document.getElementById(id).style.display = 'none');
   document.getElementById('lpBox').style.display = ''; lpDraw(); document.getElementById('editModal').classList.add('open');
 }
 function lpDone() {

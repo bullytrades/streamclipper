@@ -33,10 +33,26 @@ FILL_FILTER = "[0:v]scale=1080:1920:force_original_aspect_ratio=increase,crop=10
 def vertical_style(settings):
     """fit / zoom / fill. Auto: zoom for IRL (people should be big), fit for games (keep the whole screen)."""
     style = (settings or {}).get("vertical_style", "auto")
-    if style in ("fit", "zoom", "fill"):
+    if style in ("fit", "zoom", "fill", "follow"):
         return style
     from .posting import channel_game  # here to avoid an import loop
-    return "zoom" if channel_game(settings) == "IRL" else "fit"
+    return "follow" if channel_game(settings) == "IRL" else "fit"
+
+
+def _follow_chain(src, log=print):
+    """Crop that follows the streamer's face, or None (no steady face / OpenCV missing) -> use Zoom."""
+    from . import follow
+    if not follow.available():
+        return None
+    try:
+        path = follow.face_path(src)
+        if not path:
+            return None
+        w, h = follow._size(src)
+        return follow.write_commands(path, w, h, CLIPS_DIR / f".{src.stem}_follow.txt")
+    except Exception as e:  # noqa: BLE001 - fall back to the normal layout
+        log(f"  follow-the-person skipped ({str(e)[:100]})")
+        return None
 
 
 def trim_file(src, start, end, out):
@@ -69,15 +85,26 @@ def cut_segments(segments, start, end, name):
         listing.unlink(missing_ok=True)
 
 
-def _render(src, out, vertical=False, ass=None, style="fit"):
+def _render(src, out, vertical=False, ass=None, style="fit", log=print):
     """Re-render src as out, optionally 9:16 and/or with burned-in .ass overlays (captions, watermark).
     Runs inside CLIPS_DIR with relative names so Windows paths (C:\\...) never reach the filter."""
     chain = ({"zoom": ZOOM_FILTER, "fill": FILL_FILTER}.get(style, VERTICAL_FILTER)) if vertical else "[0:v]null"
+    follow_file = None
+    if vertical and style == "follow":
+        custom = _follow_chain(src, log)
+        if custom:
+            chain, follow_file = custom, CLIPS_DIR / f".{src.stem}_follow.txt"
+        else:
+            chain = ZOOM_FILTER
     for a in ([ass] if ass and not isinstance(ass, (list, tuple)) else (ass or [])):
         if a:
             chain += f",subtitles={a.name}"
-    subprocess.run(["ffmpeg", "-y", "-v", "error", "-i", src.name, "-filter_complex", chain + "[v]",
-                    "-map", "[v]", "-map", "0:a?", *ENCODE, out.name], check=True, cwd=CLIPS_DIR)
+    try:
+        subprocess.run(["ffmpeg", "-y", "-v", "error", "-i", src.name, "-filter_complex", chain + "[v]",
+                        "-map", "[v]", "-map", "0:a?", *ENCODE, out.name], check=True, cwd=CLIPS_DIR)
+    finally:
+        if follow_file:
+            follow_file.unlink(missing_ok=True)
     return out
 
 
@@ -92,6 +119,13 @@ def finish(plain, peak_offset, settings, log=print, words=None):
             log(f"  captions failed: {e}")
             words = []
     words = words or []
+    mode = settings.get("bleep", "slurs")
+    if words and mode != "off":
+        from . import censor
+        words, spans = censor.clean_words(words, mode)
+        if spans:
+            censor.bleep(plain, spans)
+            log(f"  🔇 bleeped {len(spans)} word(s)")
     if words:
         extra["quote"] = captions.quote(words, peak_offset)
         extra["transcript"] = " ".join(w["word"] for w in words)
@@ -106,7 +140,7 @@ def finish(plain, peak_offset, settings, log=print, words=None):
                 layers.append(captions.write_watermark(mark, CLIPS_DIR / f".{plain.stem}_vw.ass", 1080, 1920, True))
             tmp += layers
             files.append(_render(plain, plain.with_name(f"{plain.stem}_vertical.mp4"), True, layers,
-                                 vertical_style(settings)))
+                                 vertical_style(settings), log))
         if words or mark:  # burn captions / watermark into the normal version too
             w, h = captions.video_size(plain)
             layers = []

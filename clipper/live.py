@@ -132,6 +132,69 @@ def _twitch_chat(channel, col, stop, log):
         stop.wait(5)
 
 
+KICK_PUSHER = "wss://ws-us2.pusher.com/app/32cbd69e4b950bf97679?protocol=7&client=js&version=8.4.0&flash=false"
+
+
+def kick_json(url):
+    """GET a kick.com API url as JSON (through yt-dlp, which can look like a real browser to Kick)."""
+    import json as _json
+    from yt_dlp.networking import Request
+    from .fetch import base_opts
+    with yt_dlp.YoutubeDL(base_opts(logger=_Quiet())) as ydl:
+        ext = {}
+        try:
+            from yt_dlp.networking.impersonate import ImpersonateTarget
+            if ydl._get_available_impersonate_targets():
+                ext = {"impersonate": ImpersonateTarget("chrome")}
+        except Exception:  # noqa: BLE001 - older yt-dlp / no curl_cffi: plain request
+            pass
+        with ydl.urlopen(Request(url, headers={"Accept": "application/json"}, extensions=ext)) as r:
+            return _json.loads(r.read().decode("utf-8", "ignore"))
+
+
+def _kick_chat(channel, col, stop, log):
+    """Kick live chat: Kick sends chat through Pusher (a websocket); reading it needs no account."""
+    import json as _json
+    try:
+        from websockets.sync.client import connect
+    except ImportError:
+        log(f"  [{channel}] Kick chat off (needs the 'websockets' package - click ⬆ Update) - audio only")
+        return
+    room = None
+    while not stop.is_set():
+        try:
+            if room is None:
+                room = (kick_json(f"https://kick.com/api/v2/channels/{channel.lower()}").get("chatroom") or {}).get("id")
+                if not room:
+                    raise OSError("no chatroom id")
+            with connect(KICK_PUSHER, open_timeout=15, close_timeout=3) as ws:
+                ws.send(_json.dumps({"event": "pusher:subscribe",
+                                     "data": {"auth": "", "channel": f"chatrooms.{room}.v2"}}))
+                col.connected = True
+                while not stop.is_set():
+                    try:
+                        raw = ws.recv(timeout=5)
+                    except TimeoutError:
+                        continue
+                    msg = _json.loads(raw)
+                    ev = msg.get("event", "")
+                    if ev == "pusher:ping":
+                        ws.send(_json.dumps({"event": "pusher:pong", "data": {}}))
+                    elif ev.endswith("ChatMessageEvent"):
+                        data = msg.get("data")
+                        data = _json.loads(data) if isinstance(data, str) else (data or {})
+                        # emotes arrive as [emote:123:KEKW] - the name is what counts
+                        col.add(re.sub(r"\[emote:\d+:([^\]]+)\]", r" \1 ", data.get("content") or ""))
+        except Exception as e:  # noqa: BLE001 - chat is a bonus; the audio keeps clipping
+            if type(e).__name__ == "ConnectionClosedOK":
+                pass  # Kick closed it normally: just reconnect
+            elif not col.warned:
+                log(f"  [{channel}] Kick chat unavailable ({str(e)[:100]}) - retrying quietly, clipping from audio meanwhile")
+                col.warned = True
+        col.connected = False
+        stop.wait(10)
+
+
 _chat_warned = set()
 
 
@@ -183,7 +246,7 @@ def _tiktok_chat(name, col, stop, log):
 
 def start_chat(platform, name, stop, log):
     col = ChatCollector()
-    target = {"twitch": _twitch_chat, "tiktok": _tiktok_chat}.get(platform)
+    target = {"twitch": _twitch_chat, "tiktok": _tiktok_chat, "kick": _kick_chat}.get(platform)
     if target:
         threading.Thread(target=target, args=(name, col, stop, log), daemon=True).start()
     return col
