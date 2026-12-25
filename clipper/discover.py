@@ -27,6 +27,26 @@ FAMOUS = {
     "Roblox": {"kick": [], "twitch": ["kreekcraft"], "youtube": ["KreekCraft", "Linkmon99"], "tiktok": []},
 }
 
+# words that give away a non-English stream title
+_FOREIGN = re.compile(
+    r"\b(en vivo|directo|hoy|con|para|los|las|del|una|que|jugando|vamos|ao vivo|jogando|com|pra|você|não|está"
+    r"|avec|pour|les|des|est|mit|und|der|die|das|ich|nicht|heute|och|med|il|della|di|oggi|per|na żywo|jest"
+    r"|canlı|bugün|ile|için|bir|ve|ya|sa|ng|mga|dan|dengan|yang|ini|aku|kita|trực tiếp|của|và)\b", re.I)
+_SCRIPTS = re.compile(r"[\u0400-\u04FF\u0600-\u06FF\u0590-\u05FF\u0E00-\u0E7F\u3040-\u30FF\u4E00-\u9FFF\uAC00-\uD7AF\u0900-\u097F]")
+_ENGLISH = {"en", "english", "en-us", "en-gb", "en_us", "en_gb"}
+
+
+def looks_english(row):
+    """True for English streams: the language the platform reports, else a check of the title."""
+    lang = (row.get("language") or "").strip().lower()
+    if lang:
+        return lang in _ENGLISH or lang.startswith("en")
+    title = row.get("title") or ""
+    if len(_SCRIPTS.findall(title)) >= 2:  # Russian, Arabic, Thai, Japanese, Chinese, Korean, Hindi...
+        return False
+    return len(_FOREIGN.findall(title)) < 2 if len(title.split()) > 3 else not _FOREIGN.search(title)
+
+
 _cache, _lock = {}, threading.Lock()
 CACHE_SECONDS = 600
 
@@ -45,10 +65,13 @@ def _post_json(url, body, headers):
         return json.load(r)
 
 
-def twitch_top(category, n=25):
+def twitch_top(category, n=60):
     q = ('{ game(name: %s) { streams(first: %d) { edges { node { title viewersCount '
-         'broadcaster { login displayName profileImageURL(width: 70) } } } } } }') % (json.dumps(category), n)
-    data = _post_json("https://gql.twitch.tv/gql", {"query": q}, {"Client-ID": TWITCH_CLIENT_ID})
+         'broadcaster { login displayName profileImageURL(width: 70) %s } } } } } }')
+    lang = "broadcastSettings { language }"
+    data = _post_json("https://gql.twitch.tv/gql", {"query": q % (json.dumps(category), n, lang)}, {"Client-ID": TWITCH_CLIENT_ID})
+    if data.get("errors") and not (data.get("data") or {}).get("game"):
+        data = _post_json("https://gql.twitch.tv/gql", {"query": q % (json.dumps(category), n, "")}, {"Client-ID": TWITCH_CLIENT_ID})
     edges = ((((data.get("data") or {}).get("game") or {}).get("streams") or {}).get("edges")) or []
     out = []
     for e in edges:
@@ -57,7 +80,8 @@ def twitch_top(category, n=25):
         if b.get("login"):
             out.append({"platform": "twitch", "name": b["login"], "display": b.get("displayName") or b["login"],
                         "viewers": int(node.get("viewersCount") or 0), "title": node.get("title") or "",
-                        "avatar": b.get("profileImageURL") or "", "category": category})
+                        "avatar": b.get("profileImageURL") or "", "category": category,
+                        "language": ((b.get("broadcastSettings") or {}).get("language") or "")})
     return out
 
 
@@ -71,7 +95,8 @@ def _find_streams(obj, out):
             user = chan.get("user") if isinstance(chan.get("user"), dict) else {}
             out.append({"platform": "kick", "name": slug, "display": user.get("username") or chan.get("username") or slug,
                         "viewers": int(viewers or 0), "title": obj.get("session_title") or obj.get("title") or "",
-                        "avatar": user.get("profile_pic") or chan.get("profile_picture") or ""})
+                        "avatar": user.get("profile_pic") or chan.get("profile_picture") or "",
+                        "language": obj.get("language") or ""})
             return
         for v in obj.values():
             _find_streams(v, out)
@@ -80,7 +105,7 @@ def _find_streams(obj, out):
             _find_streams(v, out)
 
 
-def kick_top(slug, n=25):
+def kick_top(slug, n=60):
     from .live import kick_json
     urls = [f"https://kick.com/stream/livestreams/en?page=1&limit={n}&subcategory={slug}&sort=desc",
             f"https://kick.com/api/v2/categories/{slug}/livestreams?limit={n}&sort=viewers_high_to_low",
@@ -101,10 +126,10 @@ def kick_top(slug, n=25):
     return []
 
 
-def youtube_top(query, n=25):
+def youtube_top(query, n=40):
     import yt_dlp
     from .fetch import base_opts
-    url = "https://www.youtube.com/results?search_query=" + urllib.parse.quote(query) + "&sp=EgJAAQ%253D%253D"  # live only
+    url = "https://www.youtube.com/results?search_query=" + urllib.parse.quote(query) + "&sp=EgJAAQ%253D%253D&hl=en&gl=US"  # live only, US results
     with yt_dlp.YoutubeDL(base_opts(extract_flat=True, playlistend=n, quiet=True)) as ydl:
         info = ydl.extract_info(url, download=False)
     out = []
@@ -126,9 +151,9 @@ def _merge(rows):
     return sorted(best.values(), key=lambda r: -r["viewers"])
 
 
-def popular(fam, refresh=False):
+def popular(fam, refresh=False, english=True):
     """{'kick': {...}, 'twitch': {...}, 'youtube': {...}, 'tiktok': {...}} with 'live' rows, 'famous' names, 'error'."""
-    key = fam or ""
+    key = f"{fam or ''}|{english}"
     with _lock:
         hit = _cache.get(key)
         if hit and not refresh and time.time() - hit[0] < CACHE_SECONDS:
@@ -142,6 +167,8 @@ def popular(fam, refresh=False):
                 rows += getter(c)
             except Exception as e:  # noqa: BLE001 - show the rest
                 errors.append(str(e)[:120])
+        if english:
+            rows = [r for r in rows if looks_english(r)]
         out[platform] = {"live": _merge(rows)[:30], "famous": famous.get(platform, []),
                          "error": "" if rows else "; ".join(errors)}
     out["tiktok"] = {"live": [], "famous": famous.get("tiktok", []),

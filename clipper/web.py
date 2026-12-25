@@ -148,9 +148,10 @@ def discover_data():
     from .posting import channel_game
     db = store.load()
     fam = channel_game(db["settings"]) or ""
-    data = discover.popular(fam, refresh=request.args.get("refresh") == "1")
+    english = request.args.get("lang", "en") == "en"
+    data = discover.popular(fam, refresh=request.args.get("refresh") == "1", english=english)
     saved = [f"{s['platform']}/{s['name'].lower()}" for s in db["streamers"]]
-    return jsonify(fam=fam or "Just Chatting", loadout=db.get("loadout", ""), data=data, saved=saved)
+    return jsonify(fam=fam or "Just Chatting", loadout=db.get("loadout", ""), data=data, saved=saved, english=english)
 
 
 @app.post("/discover/add")
