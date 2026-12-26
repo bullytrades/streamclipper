@@ -213,14 +213,14 @@ def chat_send():
 def _viewer_sources(db):
     from . import discover
     from .posting import channel_game
-    out = [(s["platform"], s["name"]) for s in db["streamers"] if s["platform"] in ("twitch", "kick")]
+    out = [(s["platform"], s["name"]) for s in db["streamers"] if s["platform"] in ("twitch", "kick", "youtube")]
     fam = channel_game(db["settings"]) or ""
-    for p in ("kick", "twitch"):  # the well-known names for this kind of channel - even when Kick's live list is blocked
+    for p in ("kick", "twitch", "youtube"):  # the well-known names for this kind of channel - even when Kick's live list is blocked
         out += [(p, n) for n in (discover.FAMOUS.get(fam) or {}).get(p, [])]
     try:  # plus the biggest live streamers for this loadout (cached lists - no extra wait)
         data = discover.popular(fam, english=True)
-        for p in ("twitch", "kick"):
-            out += [(p, r["name"]) for r in (data.get(p) or {}).get("live", [])[:8]]
+        for p, n in (("twitch", 8), ("kick", 8), ("youtube", 5)):
+            out += [(p, r["name"]) for r in (data.get(p) or {}).get("live", [])[:n]]
     except Exception:  # noqa: BLE001
         pass
     seen, uniq = set(), []
@@ -228,8 +228,9 @@ def _viewer_sources(db):
         if (p, n.lower()) not in seen:
             seen.add((p, n.lower()))
             uniq.append((p, n))
-    kick = [x for x in uniq if x[0] == "kick"][:12]  # both platforms always get a fair share
-    return kick + [x for x in uniq if x[0] == "twitch"][:12]
+    # every platform gets a fair share (YouTube is slower to look at: fewer)
+    return ([x for x in uniq if x[0] == "kick"][:12] + [x for x in uniq if x[0] == "twitch"][:12]
+            + [x for x in uniq if x[0] == "youtube"][:6])
 
 
 @app.get("/viewerclips/data")

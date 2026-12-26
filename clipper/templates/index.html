@@ -429,7 +429,7 @@
   </div>
   <div class="pm" id="vcBox" style="display:none">
     <h3>🎯 Viewer clips</h3>
-    <div class="hint">The moments viewers clipped the most (last day) on Twitch &amp; Kick, for your streamers and the biggest live ones. <b>Many people clipping the same moment = a banger.</b> Tap <b>✂️ Clip it</b> to make your own clip of it (your captions, layout and watermark).</div>
+    <div class="hint">The moments viewers clipped the most on Twitch &amp; Kick (last day), and the <b>most replayed</b> parts of YouTube streams - for your streamers and the biggest ones for this loadout. <b>Many people clipping the same moment = a banger.</b> Tap <b>✂️ Clip it</b> to make your own clip of it (your captions, layout and watermark).</div>
     <div class="dv-tabs" id="vcTabs"></div>
     <div id="vcErr" class="hint" style="color:#ffb020"></div>
     <div id="vcList" style="max-height:50vh;overflow:auto"></div>
@@ -746,7 +746,7 @@ function openViewer(only) {
   document.getElementById('editModal').classList.add('open');
   VC_ONLY = only || ''; loadViewer(false);
 }
-function ago(t) { const m = Math.round((Date.now() / 1000 - t) / 60); return m < 60 ? m + ' min ago' : Math.round(m / 60) + ' h ago'; }
+function ago(t) { const m = Math.round((Date.now() / 1000 - t) / 60); return m < 60 ? m + ' min ago' : m < 2880 ? Math.round(m / 60) + ' h ago' : Math.round(m / 1440) + ' days ago'; }
 async function loadViewer(refresh) {
   const list = document.getElementById('vcList');
   if (!VC || refresh) list.innerHTML = '<div class="hint">⏳ Looking at what viewers clipped… (up to 30 seconds)</div>';
@@ -757,7 +757,7 @@ async function loadViewer(refresh) {
 function vcDraw() {
   const list = document.getElementById('vcList'), tabs = document.getElementById('vcTabs');
   tabs.innerHTML = '';
-  [['all', 'All'], ['kick', 'Kick'], ['twitch', 'Twitch']].forEach(([k, label]) => {
+  [['all', 'All'], ['kick', 'Kick'], ['twitch', 'Twitch'], ['youtube', 'YouTube']].forEach(([k, label]) => {
     const n = VC.moments.filter(m => k === 'all' || m.platform === k).length;
     const b = document.createElement('button'); b.type = 'button'; b.textContent = label + ' (' + n + ')';
     if (k === VC_TAB) b.className = 'on'; b.onclick = () => { VC_TAB = k; vcDraw(); }; tabs.appendChild(b);
@@ -780,7 +780,9 @@ function vcDraw() {
     const info = document.createElement('div'); info.className = 'info';
     const top = document.createElement('div'); top.textContent = m.title || '(no title)'; info.appendChild(top);
     const sub = document.createElement('div'); const sm = document.createElement('small');
-    sm.textContent = m.platform + '/' + m.streamer + ' · 👀 ' + fmtViewers(m.views) + (m.people > 1 ? ' · 🔥 ' + m.people + ' people clipped it' : '') + ' · ' + ago(m.created);
+    sm.textContent = m.platform + '/' + m.streamer + ' · 👀 ' + fmtViewers(m.views)
+      + (m.platform === 'youtube' ? ' · 🔁 most replayed part, at ' + m.at : m.people > 1 ? ' · 🔥 ' + m.people + ' people clipped it' : '')
+      + (m.created ? ' · ' + ago(m.created) : '');
     sub.appendChild(sm); info.appendChild(sub);
     const b = document.createElement('button'); b.type = 'button';
     const st = m.state || '';

@@ -118,6 +118,68 @@ def kick_clips(slug, n=40):
     return out
 
 
+# ----------------------------------------------------------------------------- YouTube: "Most replayed"
+
+def heat_peaks(heatmap, duration=0, top=2):
+    """The bumps of YouTube's "Most replayed" graph: [(start, end, value)], best first.
+    The first few % are skipped (everyone watches the start), and peaks must stand out."""
+    pts = sorted((float(h.get("start_time", 0)), float(h.get("end_time", 0)), float(h.get("value", 0)))
+                 for h in heatmap or [] if h.get("end_time"))
+    if len(pts) < 10:
+        return []
+    duration = duration or pts[-1][1]
+    vals = sorted(v for _, _, v in pts)
+    median = vals[len(vals) // 2]
+    out = []
+    for i, (a, b, v) in enumerate(pts):
+        if a < duration * 0.04 or v < max(0.35, median * 1.6):
+            continue
+        if (i and pts[i - 1][2] > v) or (i + 1 < len(pts) and pts[i + 1][2] >= v):
+            continue  # not the top of its bump
+        out.append((a, b, v))
+    out.sort(key=lambda p: -p[2])
+    chosen = []
+    for p in out:
+        if all(abs((p[0] + p[1]) / 2 - (q[0] + q[1]) / 2) > 90 for q in chosen):
+            chosen.append(p)
+        if len(chosen) >= top:
+            break
+    return chosen
+
+
+def _hms(t):
+    t = int(t)
+    return f"{t // 3600}:{t // 60 % 60:02d}:{t % 60:02d}" if t >= 3600 else f"{t // 60}:{t % 60:02d}"
+
+
+def youtube_moments(name, videos=3):
+    """Most-replayed moments of a YouTube streamer's newest past lives / videos (no downloading)."""
+    import yt_dlp
+    from .fetch import base_opts, latest_videos
+    out = []
+    vids = latest_videos("youtube", name, limit=videos)
+    with yt_dlp.YoutubeDL(base_opts()) as ydl:
+        for v in vids:
+            try:
+                info = ydl.extract_info(v["url"], download=False, process=False)
+            except Exception:  # noqa: BLE001 - members-only / still live / removed: skip it
+                continue
+            if info.get("is_live") or info.get("live_status") == "is_live":
+                continue  # no graph while it's still live
+            views = int(info.get("view_count") or 0)
+            created = float(info.get("release_timestamp") or info.get("timestamp") or 0)
+            for a, b, val in heat_peaks(info.get("heatmap"), info.get("duration") or 0):
+                vid = info.get("id") or v["id"]
+                out.append({"key": f"youtube:{name}:{vid}@{int(a)}", "platform": "youtube", "streamer": name,
+                            "title": info.get("title") or v["title"], "views": views, "people": 0, "replay": round(val, 2),
+                            "at": _hms(a), "created": created, "thumb": info.get("thumbnail") or "",
+                            "url": f"https://www.youtube.com/watch?v={vid}&t={int(a)}s", "video_url": f"https://www.youtube.com/watch?v={vid}",
+                            "range": [a, b], "length": min(90, b - a), "direct": "", "best_id": f"{vid}_{int(a)}",
+                            "ids": [f"{vid}_{int(a)}"],
+                            "heat": views * val * 0.05})  # (video views are much bigger than clip views)
+    return out
+
+
 def clips_for(platform, name):
     if platform == "twitch":
         return twitch_clips(name)
@@ -160,24 +222,35 @@ def moments(clips, max_age_hours=8 * 24):
 
 def hot(streamers, refresh=False, log=print):
     """[(platform, name)] -> {'moments': [...], 'errors': [...]} (cached 10 min per streamer)."""
-    found, errors = [], []
+    from concurrent.futures import ThreadPoolExecutor
+    found, errors, todo = [], [], []
     for platform, name in streamers:
-        if platform not in ("twitch", "kick"):
+        if platform not in ("twitch", "kick", "youtube"):
             continue
         key = f"{platform}/{name.lower()}"
         with _lock:
             hit = _cache.get(key)
-        if hit and not refresh and time.time() - hit[0] < CACHE_SECONDS:
+        keep = CACHE_SECONDS * (3 if platform == "youtube" else 1)  # the replay graph changes slowly
+        if hit and not refresh and time.time() - hit[0] < keep:
             found += hit[1]
-            continue
+        else:
+            todo.append((platform, name, key))
+
+    def look(job):
+        platform, name, key = job
         try:
-            ms = moments(clips_for(platform, name))
+            ms = youtube_moments(name) if platform == "youtube" else moments(clips_for(platform, name))
         except Exception as e:  # noqa: BLE001
-            errors.append(f"{key}: {str(e)[:100]}")
-            continue
-        with _lock:
-            _cache[key] = (time.time(), ms)
-        found += ms
+            return key, None, str(e)[:100]
+        return key, ms, ""
+    with ThreadPoolExecutor(max_workers=6) as pool:  # several streamers at once: the list opens faster
+        for key, ms, err in pool.map(look, todo):
+            if ms is None:
+                errors.append(f"{key}: {err}")
+                continue
+            with _lock:
+                _cache[key] = (time.time(), ms)
+            found += ms
     made = {c.get("viewer_clip") for c in store.load()["clips"] if c.get("viewer_clip")}
     for m in found:
         m["made"] = any(i in made for i in m["ids"]) or m["key"] in made
@@ -212,6 +285,8 @@ def make(moment, log=print):
     log(f"🎯 making your clip of {who}'s hot moment: \"{moment['title'][:60]}\" ({moment['views']:,} views)")
     video = None
     try:
+        if moment["platform"] == "youtube":
+            return _make_youtube(moment, s, who, log)
         try:
             video, _, info = fetch.download(moment["url"], log=log)
         except Exception:  # noqa: BLE001 - Kick: the clip file is linked directly
@@ -240,6 +315,49 @@ def make(moment, log=print):
     finally:
         if video:
             Path(video).unlink(missing_ok=True)
+
+
+def _make_youtube(moment, s, who, log):
+    """Download just the most-replayed part (not the whole stream), then cut the best bit of it."""
+    import numpy as np
+    import yt_dlp
+    from yt_dlp.utils import download_range_func
+    from . import cut, detect
+    from .fetch import DOWNLOAD_DIR, base_opts
+    a, b = moment["range"]
+    mid = (a + b) / 2
+    lo, hi = max(0, min(a, mid - 45) - 10), max(b, mid + 45) + 10
+    hi = min(hi, lo + 150)  # a wide bump (long stream): at most 2.5 minutes
+    DOWNLOAD_DIR.mkdir(parents=True, exist_ok=True)
+    tmpl = str(DOWNLOAD_DIR / f"ytpart_{moment['best_id']}.%(ext)s")
+    opts = base_opts(outtmpl=tmpl, format="bv*[height<=1080]+ba/b[height<=1080]/b", merge_output_format="mp4",
+                     download_ranges=download_range_func(None, [(lo, hi)]), force_keyframes_at_cuts=True)
+    with yt_dlp.YoutubeDL(opts) as ydl:
+        info = ydl.extract_info(moment["video_url"], download=True)
+        video = Path(ydl.prepare_filename(info)).with_suffix(".mp4")
+        if not video.exists():
+            video = Path(ydl.prepare_filename(info))
+    try:
+        from .editor import duration
+        length = float(duration(video) or (hi - lo))
+        loud, _ = detect.audio_features(video)
+        # the loudest moment of the most-replayed part, with the loadout's before / after
+        peak = int(np.argmax(loud)) if len(loud) else int(length / 2)
+        before, after = int(s.get("clip_before", 20)), int(s.get("clip_after", 10))
+        start, end = max(0, peak - before), min(length, peak + after)
+        name = re.sub(r"[^\w-]+", "_", f"{moment['streamer']}_replayed_{moment['best_id']}")[:80]
+        plain = cut.cut(video, start, end, name)
+        files, extra = cut.finish(plain, peak - start, s, log=log)
+    finally:
+        video.unlink(missing_ok=True)
+    clip = {**extra, "streamer": who, "title": moment["title"], "source": moment["url"], "files": files,
+            "created": int(time.time()), "start": int(lo + start), "end": int(lo + end), "peak": int(lo + peak),
+            "score": round(min(10.0, 3 + 6 * moment.get("replay", 0.5)), 2),
+            "reason": f"most replayed part of the video ({moment['views']:,} views)", "viewer_clip": moment["best_id"]}
+    store.add_clips([clip])
+    MAKING[moment["key"]] = "done"
+    log(f"✅ 🎯 clip ready: {who} - \"{moment['title'][:60]}\" (most replayed part)")
+    return clip
 
 
 def _direct(url, log):
