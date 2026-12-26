@@ -627,6 +627,21 @@ async function cbSave() {
     toast('Combined ✓ ' + tfmt(j.length) + ' long'); setTimeout(() => location.reload(), 600);
   } catch (e) { toast(e.message || 'Couldn\'t combine'); b.disabled = false; b.textContent = '🔗 Combine into one clip'; }
 }
+// ---------- clips the browser can't play (10-bit from Enhanced Broadcasting streams): fix them once
+const FIXING = new Set();
+document.addEventListener('error', async ev => {
+  const v = ev.target; if (!(v instanceof HTMLVideoElement)) return;
+  const file = decodeURIComponent((v.getAttribute('src') || '').split('/clips/')[1] || '').split('?')[0];
+  if (!file || FIXING.has(file)) return;
+  FIXING.add(file);
+  const note = document.createElement('div'); note.className = 'hint'; note.style.cssText = 'padding:6px 0;color:#ffb020';
+  note.textContent = '🔧 This video needs fixing to play - fixing it now (up to a minute)…'; v.after(note);
+  try {
+    const r = await (await fetch('/clips/repair', {method: 'POST', body: new URLSearchParams({file})})).json();
+    if (r.ok && r.fixed.length) { v.src = '/clips/' + encodeURIComponent(file) + '?fixed=' + Date.now(); v.load(); note.textContent = '✓ Fixed - it plays now'; setTimeout(() => note.remove(), 4000); }
+    else note.textContent = r.ok ? "⚠ This video won't play here - try ⬇ download" : '⚠ ' + (r.error || "couldn't fix it");
+  } catch (e) { note.textContent = "⚠ couldn't fix it"; }
+}, true);
 // ---------- team chat
 let needReload = false;  // new clips arrived while a window was open: refresh once it's closed
 let CHAT = {open: false, attach: null, last: '', timer: null, unread: 0};

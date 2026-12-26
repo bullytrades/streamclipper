@@ -209,6 +209,28 @@ def chat_send():
     return jsonify(ok=True, message=msg)
 
 
+@app.post("/clips/repair")
+def repair_clip():
+    """A clip the browser couldn't play: re-save it (and its other versions) in a format every browser plays."""
+    from .cut import repair
+    target = request.form.get("file", "")
+    clip = next((c for c in store.load()["clips"] if target in (c.get("files") or [])), None)
+    if not clip:
+        return jsonify(ok=False, error="Clip not found"), 404
+    fixed = []
+    try:
+        for f in clip["files"]:
+            p = CLIPS_DIR / f
+            if p.exists() and repair(p):
+                fixed.append(f)
+    except Exception as e:  # noqa: BLE001
+        _log(f"❌ couldn't fix {target}: {str(e)[:200]}")
+        return jsonify(ok=False, error="This video file is damaged - it can't be fixed"), 500
+    if fixed:
+        _log(f"🔧 fixed {len(fixed)} video(s) so they play: {', '.join(fixed)}")
+    return jsonify(ok=True, fixed=fixed)
+
+
 @app.post("/chat/retry")
 def chat_retry():
     from . import chat

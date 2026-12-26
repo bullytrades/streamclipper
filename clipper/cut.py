@@ -7,7 +7,9 @@ from . import captions
 from .store import DATA_DIR
 
 CLIPS_DIR = DATA_DIR / "clips"
-ENCODE = ["-c:v", "libx264", "-preset", "veryfast", "-crf", "20",
+# yuv420p: 10-bit streams (Twitch Enhanced Broadcasting / HEVC) would otherwise give "High 10"
+# H.264, which Chrome / Edge / phones can't play (the clip just stays grey)
+ENCODE = ["-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p", "-profile:v", "high",
           "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart"]
 
 # 9:16 layout: the full frame centered on top of a blurred, zoomed copy of itself
@@ -60,6 +62,31 @@ def trim_file(src, start, end, out):
     subprocess.run(["ffmpeg", "-y", "-v", "error", "-ss", f"{start:.3f}", "-i", str(src), "-t", f"{end - start:.3f}",
                     "-map", "0:v:0", "-map", "0:a?", *ENCODE, str(out)], check=True)
     return out
+
+
+def playable(path):
+    """Can a browser play this clip? (8-bit H.264 / no video at all counts as fine.)"""
+    r = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
+                        "stream=codec_name,pix_fmt", "-of", "csv=p=0", str(path)], capture_output=True, text=True)
+    if r.returncode != 0:
+        return False
+    info = r.stdout.strip().split("\n")[0].strip().rstrip(",")
+    return not info or info in ("h264,yuv420p", "h264,yuvj420p")
+
+
+def repair(path):
+    """Re-save a clip a browser can't play (e.g. 10-bit) as normal H.264. Returns True if it changed."""
+    path = Path(path)
+    if playable(path):
+        return False
+    tmp = path.with_name(f".{path.stem}_fix.mp4")
+    try:
+        subprocess.run(["ffmpeg", "-y", "-v", "error", "-i", str(path), "-map", "0:v:0?", "-map", "0:a?",
+                        *ENCODE, str(tmp)], check=True, capture_output=True)
+        tmp.replace(path)
+    finally:
+        tmp.unlink(missing_ok=True)
+    return True
 
 
 def cut(video, start, end, name):
