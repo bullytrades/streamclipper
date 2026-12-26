@@ -1,0 +1,231 @@
+"""🎯 Viewer clips: the moments a streamer's own viewers clipped the most on Twitch / Kick.
+
+When many people clip the same moment, it's nearly always a banger. We group the clips by the
+moment they show, rank the moments by views and by how many people clipped them, and can make
+our own version (our captions, layout, watermark, title) of the best one.
+"""
+import json
+import re
+import threading
+import time
+from datetime import datetime, timezone
+from pathlib import Path
+
+from . import store
+from .discover import _post_json
+from .gameplay import TWITCH_CLIENT_ID
+
+CACHE_SECONDS = 600
+SAME_MOMENT = 75     # clips whose moments are this close (seconds) show the same thing
+_cache, _lock = {}, threading.Lock()
+MAKING = {}          # moment key -> "making" / "done" / "failed: …"
+
+
+def _ts(s):
+    try:
+        return datetime.fromisoformat(str(s).replace("Z", "+00:00")).astimezone(timezone.utc).timestamp()
+    except ValueError:
+        return 0.0
+
+
+# ----------------------------------------------------------------------------- fetching
+
+def twitch_clips(login, period="LAST_DAY", n=50, sort="VIEWS_DESC"):
+    """Most-viewed clips of a Twitch channel. Twitch has changed this query's shape before, so try both."""
+    fields = ("slug title viewCount createdAt durationSeconds videoOffsetSeconds thumbnailURL "
+              "curator { login } video { id }")
+    tries = [f'criteria: {{period: {period}, sort: {sort}}}', f'criteria: {{filter: {period}}}']
+    last = None
+    for crit in tries:
+        q = '{ user(login: %s) { clips(first: %d, %s) { edges { node { %s } } } } }' % (json.dumps(login), n, crit, fields)
+        try:
+            data = _post_json("https://gql.twitch.tv/gql", {"query": q}, {"Client-ID": TWITCH_CLIENT_ID})
+        except Exception as e:  # noqa: BLE001
+            last = e
+            continue
+        user = (data.get("data") or {}).get("user")
+        if user is None and data.get("errors"):
+            last = RuntimeError(str(data["errors"])[:150])
+            continue
+        out = []
+        for e in (((user or {}).get("clips") or {}).get("edges") or []):
+            c = e.get("node") or {}
+            if not c.get("slug"):
+                continue
+            out.append({"platform": "twitch", "streamer": login, "id": c["slug"], "title": c.get("title") or "",
+                        "views": int(c.get("viewCount") or 0), "created": _ts(c.get("createdAt")),
+                        "length": float(c.get("durationSeconds") or 30),
+                        "offset": c.get("videoOffsetSeconds"), "vod": (c.get("video") or {}).get("id"),
+                        "thumb": c.get("thumbnailURL") or "", "by": (c.get("curator") or {}).get("login") or "",
+                        "url": f"https://clips.twitch.tv/{c['slug']}"})
+        return out
+    raise last or RuntimeError("Twitch didn't answer")
+
+
+def kick_clips(slug, n=40):
+    from .live import kick_json
+    data = None
+    for url in (f"https://kick.com/api/v2/channels/{slug}/clips?sort=view&time=day",
+                f"https://kick.com/api/v2/channels/{slug}/clips?sort=view&time=week"):
+        try:
+            data = kick_json(url)
+            if data:
+                break
+        except Exception:  # noqa: BLE001
+            continue
+    if data is None:
+        raise RuntimeError("Kick didn't answer")
+    rows = data.get("clips") if isinstance(data, dict) else data
+    if isinstance(rows, dict):
+        rows = rows.get("data") or []
+    out = []
+    for c in (rows or [])[:n]:
+        if not isinstance(c, dict) or not c.get("id"):
+            continue
+        out.append({"platform": "kick", "streamer": slug, "id": str(c["id"]), "title": c.get("title") or "",
+                    "views": int(c.get("view_count") or c.get("views") or 0), "created": _ts(c.get("created_at")),
+                    "length": float(c.get("duration") or 30),
+                    "offset": None, "vod": c.get("livestream_id") or c.get("video_id"),
+                    "thumb": c.get("thumbnail_url") or "", "by": ((c.get("creator") or {}).get("username") or ""),
+                    "url": f"https://kick.com/{slug}/clips/{c['id']}",
+                    "direct": c.get("video_url") or c.get("clip_url") or ""})
+    return out
+
+
+def clips_for(platform, name):
+    if platform == "twitch":
+        return twitch_clips(name)
+    if platform == "kick":
+        return kick_clips(name)
+    return []
+
+
+# ----------------------------------------------------------------------------- grouping
+
+def moments(clips, max_age_hours=36):
+    """Group clips of the same moment. A moment = the clips of one stream within SAME_MOMENT seconds
+    (by where they are in the stream, else by when they were made)."""
+    old = time.time() - max_age_hours * 3600
+    clips = [c for c in clips if c["created"] >= old or not c["created"]]
+    groups = []
+    for c in sorted(clips, key=lambda c: (str(c["vod"]), c["offset"] if c["offset"] is not None else c["created"])):
+        where = c["offset"] if c["offset"] is not None else c["created"]
+        g = groups[-1] if groups else None
+        if g and g["vod"] == c["vod"] and (c["offset"] is None) == (g["by_offset"] is None) \
+                and abs(where - g["last"]) <= SAME_MOMENT:
+            g["clips"].append(c)
+            g["last"] = where
+        else:
+            groups.append({"vod": c["vod"], "by_offset": c["offset"], "last": where, "clips": [c]})
+    out = []
+    for g in groups:
+        best = max(g["clips"], key=lambda c: c["views"])
+        views = sum(c["views"] for c in g["clips"])
+        people = len({c["by"] or c["id"] for c in g["clips"]})
+        out.append({"key": f"{best['platform']}:{best['streamer']}:{best['id']}", "platform": best["platform"],
+                    "streamer": best["streamer"], "title": best["title"], "views": views, "people": people,
+                    "created": max(c["created"] for c in g["clips"]), "thumb": best["thumb"], "url": best["url"],
+                    "length": best["length"], "direct": best.get("direct", ""), "best_id": best["id"],
+                    "ids": [c["id"] for c in g["clips"]],
+                    # many people clipping the same thing counts more than raw views
+                    "heat": views * (1 + 0.6 * (people - 1))})
+    return sorted(out, key=lambda m: -m["heat"])
+
+
+def hot(streamers, refresh=False, log=print):
+    """[(platform, name)] -> {'moments': [...], 'errors': [...]} (cached 10 min per streamer)."""
+    found, errors = [], []
+    for platform, name in streamers:
+        if platform not in ("twitch", "kick"):
+            continue
+        key = f"{platform}/{name.lower()}"
+        with _lock:
+            hit = _cache.get(key)
+        if hit and not refresh and time.time() - hit[0] < CACHE_SECONDS:
+            found += hit[1]
+            continue
+        try:
+            ms = moments(clips_for(platform, name))
+        except Exception as e:  # noqa: BLE001
+            errors.append(f"{key}: {str(e)[:100]}")
+            continue
+        with _lock:
+            _cache[key] = (time.time(), ms)
+        found += ms
+    made = {c.get("viewer_clip") for c in store.load()["clips"] if c.get("viewer_clip")}
+    for m in found:
+        m["made"] = any(i in made for i in m["ids"]) or m["key"] in made
+        m["state"] = MAKING.get(m["key"], "done" if m["made"] else "")
+    return {"moments": sorted(found, key=lambda m: -m["heat"]), "errors": errors}
+
+
+def recent_count(platform, name, minutes=10):
+    """How many clips viewers made in the last few minutes - a burst means something just happened."""
+    if platform == "twitch":
+        clips = twitch_clips(name, period="LAST_DAY", n=50, sort="CREATED_AT_DESC")
+    elif platform == "kick":
+        clips = kick_clips(name)
+    else:
+        return 0
+    since = time.time() - minutes * 60
+    return len({c["id"] for c in clips if c["created"] >= since})
+
+
+# ----------------------------------------------------------------------------- making our version
+
+def make(moment, log=print):
+    """Download the most-viewed clip of the moment and make our own clip of it."""
+    from . import cut, detect, fetch
+    from .editor import duration
+    import numpy as np
+    key = moment["key"]
+    MAKING[key] = "making"
+    db = store.load()
+    s = db["settings"]
+    who = f"{moment['platform']}/{moment['streamer']}"
+    log(f"🎯 making your clip of {who}'s hot moment: \"{moment['title'][:60]}\" ({moment['views']:,} views)")
+    video = None
+    try:
+        try:
+            video, _, info = fetch.download(moment["url"], log=log)
+        except Exception:  # noqa: BLE001 - Kick: the clip file is linked directly
+            if not moment.get("direct"):
+                raise
+            video = _direct(moment["direct"], log)
+        length = max(1.0, float(duration(video) or moment["length"]))
+        loud, _ = detect.audio_features(video)
+        peak = int(np.argmax(loud)) if len(loud) else int(length / 2)
+        name = re.sub(r"[^\w-]+", "_", f"{moment['streamer']}_viewerclip_{moment['best_id']}")[:80]
+        plain = cut.cut(video, 0, length, name)
+        files, extra = cut.finish(plain, peak, s, log=log)
+        clip = {**extra, "streamer": who, "title": moment["title"] or f"{moment['streamer']} clip",
+                "source": moment["url"], "files": files, "created": int(time.time()), "start": 0,
+                "end": int(round(length)), "peak": peak, "score": round(min(10.0, 3 + moment["people"] + moment["views"] / 5000), 2),
+                "reason": f"viewers clipped it ({moment['people']} people, {moment['views']:,} views)",
+                "viewer_clip": moment["best_id"]}
+        store.add_clips([clip])
+        MAKING[key] = "done"
+        log(f"✅ 🎯 clip ready: {who} - \"{moment['title'][:60]}\"")
+        return clip
+    except Exception as e:  # noqa: BLE001
+        MAKING[key] = f"failed: {str(e)[:120]}"
+        log(f"❌ 🎯 couldn't make the clip of {who}: {str(e)[:200]}")
+        return None
+    finally:
+        if video:
+            Path(video).unlink(missing_ok=True)
+
+
+def _direct(url, log):
+    import subprocess
+    from .cut import CLIPS_DIR
+    out = CLIPS_DIR / f".viewerclip_{int(time.time())}.mp4"
+    subprocess.run(["ffmpeg", "-y", "-v", "error", "-i", url, "-c", "copy", str(out)], check=True, capture_output=True)
+    return out
+
+
+def make_async(moment, log=print):
+    if MAKING.get(moment["key"]) == "making":
+        return False
+    threading.Thread(target=make, args=(moment, log), daemon=True).start()
+    return True

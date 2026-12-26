@@ -100,6 +100,12 @@ Nothing extra to set up: the chat goes through your StreamClipper website (the R
 
 The website only keeps a message until the other PC picks it up (then deletes the video). If the website was asleep, the first message can take about a minute.
 
+## 🎯 Viewer clips
+**🎯 Viewer clips** (under Streamers) shows the moments viewers clipped the most in the last day on Twitch and Kick - for your streamers and the biggest live ones for this loadout. Clips of the same moment are grouped: "🔥 3 people clipped it" means a banger. **✂️ Clip it** downloads it and makes your own version (your captions, TikTok layout, watermark, title).
+
+## 🚨 "Something big is happening" alarm (PC app)
+Every 5 minutes StreamClipper looks at the popular live streamers for the loadout's game. If one suddenly gets many more viewers (+25% and +1,500 - a raid, drama…) or lots of viewer clips in 10 minutes, a red alert shows at the top of the page and it records that streamer for 20 minutes (then stops and makes the clips). Only 1 alarm recording at a time. Turn it off or change the minutes in Settings → 🚨.
+
 ## Trending now
 Every few hours StreamClipper looks at this week's most-watched YouTube videos for each loadout's topic (Roblox, GTA 6, IRL) and finds the names everyone is using (e.g. a new Roblox game). When a clip is really about one (it's in the stream title or what was said), the title gets "| Grow a Garden" and the tags get #growagarden. The 📤 Post window shows them as **🔥 Trending now** chips - ✓ green = this clip is about it; tap one to add it.
 

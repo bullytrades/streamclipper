@@ -21,7 +21,12 @@ DEFAULT_SETTINGS = {
     "captions": True,           # burn TikTok-style captions in + quote titles (needs faster-whisper)
     "caption_model": "base",    # whisper size: tiny / base / small (bigger = better but slower)
     "chat_weight": 0.55,        # how much chat counts vs. audio (auto-tuned by your 👍/👎)
-    "start_with_windows": False,  # PC: open StreamClipper in the background when Windows starts
+    "start_with_windows": False,
+    "radar": True,          # 🚨 watch the popular streamers for something big happening
+    "radar_record": True,   # …and record that streamer for a while when it goes off
+    "radar_minutes": 20,    # how long an alarm recording lasts
+    "radar_max": 1,         # alarm recordings at the same time (keeps the PC light)
+    "radar_clips": 4,       # viewer clips in 10 minutes that count as "something happened"  # PC: open StreamClipper in the background when Windows starts
     "skip_intro_outro": True,   # never clip the first/last bit of a video (intros, outros, end credits)
     "watermark": "@BloxHighlights1",  # shown on every clip; empty = no watermark
     "channel_name": "Blox Highlights",  # used in the ready-made video descriptions
@@ -41,6 +46,7 @@ DEFAULT_SETTINGS = {
 
 # Settings that belong to this computer, not to a channel: loadouts never change these.
 MACHINE_KEYS = {"start_with_windows", "live_check_minutes", "chat_weight", "team_folder", "my_name",
+                "radar", "radar_record", "radar_minutes", "radar_max", "radar_clips",
                 "team_password", "team_site"}
 
 _lock = threading.RLock()

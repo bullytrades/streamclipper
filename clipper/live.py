@@ -728,6 +728,37 @@ class LiveManager:
         self.watchers = {}
         self.running = False
         self.log = print
+        self.extra = {}  # 🚨 alarm recordings: (platform, name) -> [watcher, stop at (wall time)]
+        threading.Thread(target=self._extra_timer, daemon=True).start()
+
+    def boost(self, platform, name, minutes, log=print, limit=1):
+        """Record a streamer who isn't in your list for a while (the "something big" alarm).
+        At most `limit` of these at once; each stops by itself and then makes its clips."""
+        key = (platform, name)
+        if key in self.watchers or (key in self.extra and self.extra[key][0].is_alive()):
+            return "already"
+        if sum(1 for w, _ in self.extra.values() if w.is_alive()) >= max(0, int(limit)):
+            return "busy"
+        w = LiveWatcher(platform, name, log=log)
+        w.alarm = True
+        self.extra[key] = [w, time.time() + minutes * 60]
+        w.start()
+        return "started"
+
+    def end_boost(self, platform, name):
+        hit = self.extra.get((platform, name))
+        if hit:
+            hit[0].stop()
+
+    def _extra_timer(self):
+        while True:
+            time.sleep(15)
+            for key, (w, until) in list(self.extra.items()):
+                if not w.is_alive():
+                    self.extra.pop(key, None)
+                elif time.time() > until and not w.stop_event.is_set():
+                    w.log(f"🚨 [{w.who}] alarm recording time is up - stopping")
+                    w.stop()
 
     def start(self, log=print):
         self.log, self.running = log, True
@@ -759,7 +790,11 @@ class LiveManager:
         return any(w.is_alive() and w.status in ("recording", "finishing clips") for w in self.watchers.values())
 
     def status(self):
-        return {f"{p}/{n}": w.status for (p, n), w in self.watchers.items()}
+        out = {f"{p}/{n}": w.status for (p, n), w in self.watchers.items()}
+        for (p, n), (w, _) in self.extra.items():
+            if w.is_alive():
+                out[f"🚨 {p}/{n}"] = w.status
+        return out
 
 
 manager = LiveManager()

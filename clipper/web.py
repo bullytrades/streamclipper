@@ -209,6 +209,60 @@ def chat_send():
     return jsonify(ok=True, message=msg)
 
 
+# ---- 🎯 viewer clips + 🚨 something-big alarm ----
+def _viewer_sources(db):
+    from . import discover
+    from .posting import channel_game
+    out = [(s["platform"], s["name"]) for s in db["streamers"] if s["platform"] in ("twitch", "kick")]
+    try:  # plus the biggest live streamers for this loadout (cached lists - no extra wait)
+        data = discover.popular(channel_game(db["settings"]) or "", english=True)
+        for p in ("twitch", "kick"):
+            out += [(p, r["name"]) for r in (data.get(p) or {}).get("live", [])[:8]]
+    except Exception:  # noqa: BLE001
+        pass
+    seen, uniq = set(), []
+    for p, n in out:
+        if (p, n.lower()) not in seen:
+            seen.add((p, n.lower()))
+            uniq.append((p, n))
+    return uniq[:24]
+
+
+@app.get("/viewerclips/data")
+def viewerclips_data():
+    from . import viewerclips
+    db = store.load()
+    only = request.args.get("streamer", "")
+    sources = [tuple(only.split("/", 1))] if "/" in only else _viewer_sources(db)
+    res = viewerclips.hot(sources, refresh=request.args.get("refresh") == "1", log=_log)
+    return jsonify(moments=res["moments"][:40], errors=res["errors"], checked=len(sources))
+
+
+@app.post("/viewerclips/make")
+def viewerclips_make():
+    from . import viewerclips
+    key = request.form.get("key", "")
+    with viewerclips._lock:
+        hit = next((m for _, ms in viewerclips._cache.values() for m in ms if m["key"] == key), None)
+    if not hit:
+        return jsonify(ok=False, error="Refresh the list and try again"), 404
+    viewerclips.make_async(hit, log=_log)
+    return jsonify(ok=True)
+
+
+@app.post("/radar/record")
+def radar_record():
+    db = store.load()
+    p, n = request.form.get("platform", ""), request.form.get("name", "")
+    if p not in ("twitch", "kick", "youtube", "tiktok") or not n:
+        return jsonify(ok=False, error="bad streamer"), 400
+    if request.form.get("stop"):
+        live.end_boost(p, n)
+        return jsonify(ok=True, result="stopping")
+    res = live.boost(p, n, float(db["settings"].get("radar_minutes", 20)), log=_log, limit=int(db["settings"].get("radar_max", 1)) + 1)
+    return jsonify(ok=True, result=res)
+
+
 @app.post("/clips/repair")
 def repair_clip():
     """A clip the browser couldn't play: re-save it (and its other versions) in a format every browser plays."""
@@ -829,7 +883,9 @@ def status():
     db = store.load()
     from . import chat
     unread = chat.unread(db)
-    return jsonify(running=JOB["running"], log=list(LOG)[-40:],
+    from . import radar
+    return jsonify(alerts=radar.alerts(time.time() - 3 * 3600), radar=radar.STATE,
+                   running=JOB["running"], log=list(LOG)[-40:],
                    live_running=live.running, live=live.status(),
                    clips=len(db["clips"]), team=team.status(), unread=unread)
 
@@ -902,6 +958,9 @@ def _cleanup_loop():
 threading.Thread(target=_cleanup_loop, daemon=True).start()
 from . import trends as _trends
 threading.Thread(target=_trends.loop, kwargs={"log": _log}, daemon=True).start()  # what's hot this week
+if not HOSTED:  # 🚨 something-big alarm (a few small requests every 5 minutes)
+    from . import radar as _radar
+    threading.Thread(target=_radar.loop, kwargs={"log": _log}, daemon=True).start()
 if not HOSTED:  # team chat: pick up messages from the website's mailbox
     from . import chat as _chat
     threading.Thread(target=_chat.loop, kwargs={"log": _log}, daemon=True).start()
