@@ -166,6 +166,65 @@ def discover_add():
     return jsonify(ok=True)
 
 
+@app.get("/scoreboard/data")
+def scoreboard_data():
+    """Which streamers give the best clips: 👍, posted and kept clips count for them; 👎 and deleted against."""
+    db = store.load()
+    days = int(request.args.get("days", 0) or 0)
+    since = time.time() - days * 86400 if days else 0
+    info = {f"{s['platform']}/{s['name']}": s for s in db["streamers"]}
+    rows = {}
+    for c in db["clips"]:
+        who = c.get("streamer") or ""
+        if c.get("long") or not who or who == "manual" or c.get("created", 0) < since:
+            continue
+        r = rows.setdefault(who, {"clips": 0, "liked": 0, "disliked": 0, "posted": 0, "deleted": 0, "live": 0, "last": 0})
+        r["clips"] += 1
+        r["liked"] += c.get("rating") == 1
+        r["disliked"] += c.get("rating") == -1
+        r["posted"] += bool(c.get("posted"))
+        r["live"] += bool(c.get("live"))
+        r["good"] = r.get("good", 0) + bool(c.get("posted") or c.get("rating") == 1)
+        r["last"] = max(r["last"], c.get("created", 0))
+    if not days:  # deleted clips only have totals (no dates), so they count in the all-time view
+        for who, t in db["tally"].items():
+            if who not in info and who not in rows:
+                continue
+            r = rows.setdefault(who, {"clips": 0, "liked": 0, "disliked": 0, "posted": 0, "deleted": 0, "live": 0, "last": 0})
+            r["clips"] += sum(t.values())
+            r["posted"] += t.get("posted", 0)
+            r["liked"] += t.get("liked", 0)
+            r["disliked"] += t.get("disliked", 0)
+            r["deleted"] += t.get("unused", 0) + t.get("disliked", 0)
+            r["good"] = r.get("good", 0) + t.get("posted", 0) + t.get("liked", 0)
+    for s in db["streamers"]:  # watched streamers with no clips yet show up too
+        rows.setdefault(f"{s['platform']}/{s['name']}", {"clips": 0, "liked": 0, "disliked": 0, "posted": 0,
+                                                       "deleted": 0, "live": 0, "last": 0})
+    out = []
+    for who, r in rows.items():
+        good = r.get("good", 0)
+        bad = r["disliked"] + r["deleted"]
+        # points: what you liked/posted, minus what you threw away; hit rate = share of clips worth keeping
+        r["points"] = round(r["posted"] * 3 + r["liked"] * 2 - r["disliked"] * 2 - r["deleted"] * 0.5 + r["clips"] * 0.2, 1)
+        r["hit"] = round(100 * good / r["clips"]) if r["clips"] else 0
+        if r["clips"] >= 5 and bad >= max(3, good * 2):
+            r["advice"] = "mostly 👎 / deleted - think about removing"
+        elif r["clips"] == 0:
+            r["advice"] = "no clips yet"
+        elif r["last"] and time.time() - r["last"] > 14 * 86400 and who in info:
+            r["advice"] = "no new clips in 2+ weeks"
+        elif r["hit"] >= 50 and r["clips"] >= 3:
+            r["advice"] = "🔥 great clips - keep them"
+        else:
+            r["advice"] = ""
+        s = info.get(who, {})
+        platform, _, name = who.partition("/")
+        out.append({**r, "who": who, "platform": platform, "name": name, "display": s.get("display") or name,
+                    "avatar": s.get("avatar", ""), "watched": who in info})
+    out.sort(key=lambda r: (r["clips"] == 0, -r["points"], -r["clips"]))
+    return jsonify(rows=out, days=days)
+
+
 @app.get("/lookup")
 def lookup():
     """Profile card data for the streamer being typed (or a saved one)."""
@@ -573,6 +632,11 @@ def delete_clip():
         gone = [c for c in db["clips"] if target in c["files"]]
         for c in gone:
             db["clips"].remove(c)
+            if not c.get("long") and c.get("streamer"):  # remember it for the scoreboard
+                t = db["tally"].setdefault(c["streamer"], {})
+                key = ("posted" if c.get("posted") else "liked" if c.get("rating") == 1
+                       else "disliked" if c.get("rating") == -1 else "unused")
+                t[key] = t.get(key, 0) + 1
         store.save(db)
     for c in gone:
         for f in c["files"]:

@@ -57,6 +57,7 @@ def load():
             db["settings"].setdefault(k, v)
         for k in ("streamers", "processed", "clips", "folders"):
             db.setdefault(k, [])
+        db.setdefault("tally", {})  # per streamer: what happened to clips that were deleted (for the scoreboard)
         if not db.get("loadouts"):  # first time: today's settings become the first loadout
             name = (db["settings"].get("channel_name") or "My settings").strip()[:40] or "My settings"
             db["loadouts"] = {name: loadout_values(db["settings"])}

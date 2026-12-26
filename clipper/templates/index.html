@@ -114,7 +114,8 @@
   .dv-row img, .dv-row .ph { width:36px; height:36px; border-radius:50%; flex:none; object-fit:cover; background:#333; display:flex; align-items:center; justify-content:center; font-weight:700 }
   .dv-row .info { flex:1; min-width:0 } .dv-row .info div { overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
   .dv-row .info small { color:var(--muted) } .dv-row .vw { color:#ff4d6d; font-weight:700; font-size:13px; white-space:nowrap }
-  .dv-row button { padding:6px 12px; flex:none } .dv-row button:disabled { opacity:.5 }
+  .dv-row button { padding:6px 12px; flex:none }
+  #sbList .dv-row .info div { white-space:normal } .dv-row button:disabled { opacity:.5 }
   #postModal { position:fixed; inset:0; background:#000a; display:none; align-items:flex-end; justify-content:center; z-index:50 }
   #postModal.open { display:flex }
   @media (min-width:700px){ #postModal { align-items:center } }
@@ -182,6 +183,7 @@
     {% else %}<li class="s" style="color:var(--muted)">No streamers yet</li>{% endfor %}
     </ul>
     <div class="row"><button type="button" class="ghost" style="flex:1" onclick="openDiscover()">🔥 Find popular streamers</button></div>
+    <div class="row"><button type="button" class="ghost" style="flex:1" onclick="openScore()">🏆 Best streamers</button></div>
     <form method="post" action="/scan" class="row"><button style="flex:1">🔎 Scan videos for new clips</button></form>
     <form method="post" action="/live" class="row"><button style="flex:1" class="{{ 'stop' if live_running else 'live' }}">
       {{ '⏹ Stop watching live streams' if live_running else '🔴 Watch & clip LIVE streams' }}</button></form>
@@ -366,6 +368,13 @@
     <button class="big" id="edSave" onclick="edSave()">💾 Save trimmed clip</button>
     <button class="ghost big" style="margin-top:6px" onclick="closeEdit()">Cancel</button>
   </div>
+  <div class="pm" id="sbBox" style="display:none">
+    <h3>🏆 Best streamers</h3>
+    <div class="hint">Ranked by your clips: 📤 posted and 👍 count most, 👎 and deleted clips count against. Rate and post clips and this gets smarter.</div>
+    <div class="dv-tabs" id="sbTabs"></div>
+    <div id="sbList" style="max-height:55vh;overflow:auto"></div>
+    <button class="ghost big" style="margin-top:6px" onclick="closeEdit()">Close</button>
+  </div>
   <div class="pm" id="dvBox" style="display:none">
     <h3>🔥 Popular streamers <small id="dvFam" style="color:var(--muted);font-weight:400"></small></h3>
     <div class="hint">Who's live right now with the most viewers, for this loadout's kind of channel. Change the loadout to see other lists.</div>
@@ -504,7 +513,7 @@ function edDraw() {
 }
 function openEdit(file) {
   ED.file = file; document.getElementById('edBox').style.display = ''; document.getElementById('cbBox').style.display = 'none';
-  document.getElementById('lpBox').style.display = 'none'; document.getElementById('dvBox').style.display = 'none';
+  document.getElementById('lpBox').style.display = 'none'; document.getElementById('dvBox').style.display = 'none'; document.getElementById('sbBox').style.display = 'none';
   document.getElementById('edKeepOrig').checked = false;
   edVideo.src = '/clips/' + encodeURIComponent(file);
   edVideo.onloadedmetadata = () => { ED.len = edVideo.duration; ED.s = 0; ED.e = ED.len; edDraw(); };
@@ -560,7 +569,7 @@ function openCombine() {
     return {file: f, title: card ? (card.querySelector('.t') || {}).textContent || f : f, len: v && isFinite(v.duration) ? v.duration : 0};
   });
   document.getElementById('edBox').style.display = 'none'; document.getElementById('cbBox').style.display = '';
-  document.getElementById('lpBox').style.display = 'none'; document.getElementById('dvBox').style.display = 'none';
+  document.getElementById('lpBox').style.display = 'none'; document.getElementById('dvBox').style.display = 'none'; document.getElementById('sbBox').style.display = 'none';
   cbDraw(); document.getElementById('editModal').classList.add('open');
 }
 async function cbSave() {
@@ -572,11 +581,48 @@ async function cbSave() {
     toast('Combined ✓ ' + tfmt(j.length) + ' long'); setTimeout(() => location.reload(), 600);
   } catch (e) { toast(e.message || 'Couldn\'t combine'); b.disabled = false; b.textContent = '🔗 Combine into one clip'; }
 }
+// ---------- best streamers scoreboard
+let SB_DAYS = 0;
+function openScore() {
+  ['edBox', 'cbBox', 'lpBox', 'dvBox'].forEach(id => document.getElementById(id).style.display = 'none');
+  document.getElementById('sbBox').style.display = '';
+  document.getElementById('editModal').classList.add('open'); loadScore();
+}
+async function loadScore() {
+  const tabs = document.getElementById('sbTabs'); tabs.innerHTML = '';
+  [[0, 'All time'], [30, 'Last 30 days'], [7, 'Last 7 days']].forEach(([d, t]) => {
+    const b = document.createElement('button'); b.type = 'button'; b.textContent = t; if (d === SB_DAYS) b.className = 'on';
+    b.onclick = () => { SB_DAYS = d; loadScore(); }; tabs.appendChild(b);
+  });
+  const list = document.getElementById('sbList'); list.innerHTML = '<div class="hint">⏳ Counting…</div>';
+  const j = await (await fetch('/scoreboard/data?days=' + SB_DAYS)).json(); list.innerHTML = '';
+  if (!j.rows.length) { list.innerHTML = '<div class="hint">No clips yet - add streamers and let it clip.</div>'; return; }
+  const medal = ['🥇', '🥈', '🥉'];
+  j.rows.forEach((r, i) => {
+    const div = document.createElement('div'); div.className = 'dv-row';
+    const rank = document.createElement('b'); rank.style.minWidth = '26px'; rank.style.textAlign = 'center';
+    rank.textContent = r.clips ? ((r.points > 0 && medal[i]) || String(i + 1)) : '–';  // (no-clip rows are sorted last)
+    const pic = r.avatar ? Object.assign(document.createElement('img'), {src: r.avatar, referrerPolicy: 'no-referrer', loading: 'lazy'})
+                         : Object.assign(document.createElement('span'), {className: 'ph', textContent: (r.display || r.name)[0].toUpperCase()});
+    const info = document.createElement('div'); info.className = 'info';
+    const top = document.createElement('div'); top.innerHTML = '<span class="tag"></span> '; top.firstChild.className = 'tag ' + r.platform;
+    top.firstChild.textContent = r.platform; top.append(r.display + (r.watched ? '' : ' (removed)'));
+    const sub = document.createElement('div');
+    sub.innerHTML = '<small></small>';
+    sub.firstChild.textContent = r.clips + ' clips · 📤 ' + r.posted + ' · 👍 ' + r.liked + ' · 👎 ' + r.disliked
+      + (r.deleted ? ' · 🗑 ' + r.deleted : '') + (r.clips ? ' · ' + r.hit + '% good' : '');
+    info.append(top, sub);
+    if (r.advice) { const a = document.createElement('div'); a.innerHTML = '<small></small>'; a.firstChild.textContent = r.advice;
+      a.firstChild.style.color = r.advice.startsWith('🔥') ? '#3ddc84' : '#ffb020'; info.appendChild(a); }
+    const pts = document.createElement('span'); pts.className = 'vw'; pts.style.color = 'var(--accent)'; pts.textContent = r.points + ' pts';
+    div.append(rank, pic, info, pts); list.appendChild(div);
+  });
+}
 // ---------- discover popular streamers
 let DV = null, DV_TAB = 'kick';
 const DV_NAMES = {kick: 'Kick', twitch: 'Twitch', youtube: 'YouTube', tiktok: 'TikTok'};
 function openDiscover() {
-  ['edBox', 'cbBox', 'lpBox'].forEach(id => document.getElementById(id).style.display = 'none');
+  ['edBox', 'cbBox', 'lpBox', 'sbBox'].forEach(id => document.getElementById(id).style.display = 'none');
   document.getElementById('dvBox').style.display = '';
   document.getElementById('editModal').classList.add('open');
   if (!DV) loadDiscover(false); else dvDraw();
@@ -651,7 +697,7 @@ function lpDraw() {
   document.getElementById('lpLen').textContent = tfmt(LP.reduce((a, f) => a + ((ALL_CLIPS.find(c => c.file === f) || {}).len || 0), 0));
 }
 function openLongPick() {
-  ['edBox', 'cbBox', 'dvBox'].forEach(id => document.getElementById(id).style.display = 'none');
+  ['edBox', 'cbBox', 'dvBox', 'sbBox'].forEach(id => document.getElementById(id).style.display = 'none');
   document.getElementById('lpBox').style.display = ''; lpDraw(); document.getElementById('editModal').classList.add('open');
 }
 function lpDone() {

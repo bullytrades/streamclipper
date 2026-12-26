@@ -92,6 +92,9 @@ Set the loadout's **Game** to `IRL` (a channel name with "IRL" or "Streets" in i
 - **TikTok layout:** Auto uses *Zoom* for IRL (people bigger). Settings → TikTok layout also has Fit and Fill.
 - Titles, captions and hashtags are written for IRL (#irl, #irlclips…, no game words).
 
+## Best streamers scoreboard
+**🏆 Best streamers** (under Streamers) ranks the streamers you clip by how good their clips turned out for you: 📤 posted and 👍 count most, 👎 and deleted clips count against. It shows "% good", and tips like "🔥 great clips - keep them", "mostly 👎 / deleted - think about removing" or "no new clips in 2+ weeks". All time, last 30 or last 7 days.
+
 ## Find popular streamers
 **🔥 Find popular streamers** (under Streamers) shows who's live right now with the most viewers for the current loadout's kind of channel (IRL, Roblox, GTA 6…), on **Kick, Twitch and YouTube**, plus a few hand-picked well-known names. Tap **➕ Add**. Switch loadout to see that channel's list. TikTok doesn't share its live lists, so add TikTok names by hand.
 
