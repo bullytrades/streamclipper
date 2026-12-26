@@ -92,6 +92,12 @@ Set the loadout's **Game** to `IRL` (a channel name with "IRL" or "Streets" in i
 - **TikTok layout:** Auto uses *Zoom* for IRL (people bigger). Settings → TikTok layout also has Fit and Fill.
 - Titles, captions and hashtags are written for IRL (#irl, #irlclips…, no game words).
 
+## Team: shared clip list with your partner
+Both PCs use one folder that OneDrive / Google Drive / Dropbox keeps in sync. In **Settings → 👥 Team** type **Your name** and paste the **Team folder** path (the same shared folder on both PCs), then Save. Every ~45 seconds:
+- clips made on one PC show up on the other (marked **👤 from …**); recent clips (last 3 days) are shared when you first turn it on
+- 👍/👎, **posted where & by whom** ("✓ YouTube · Bully") and deletes sync both ways; trimmed clips are re-shared
+- the same live moment clipped on both PCs gets **⚠ also clipped on the other PC** - post only one
+
 ## Best streamers scoreboard
 **🏆 Best streamers** (under Streamers) ranks the streamers you clip by how good their clips turned out for you: 📤 posted and 👍 count most, 👎 and deleted clips count against. It shows "% good", and tips like "🔥 great clips - keep them", "mostly 👎 / deleted - think about removing" or "no new clips in 2+ weeks". All time, last 30 or last 7 days.
 

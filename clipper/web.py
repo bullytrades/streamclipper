@@ -253,8 +253,10 @@ def settings():
     for k, default in store.DEFAULT_SETTINGS.items():
         if isinstance(default, bool):
             db["settings"][k] = k in request.form
-        elif k in ("watermark", "main_game") and k in request.form:
+        elif k in ("watermark", "main_game", "my_name") and k in request.form:
             db["settings"][k] = request.form[k].strip()[:40]
+        elif k == "team_folder" and k in request.form:
+            db["settings"][k] = request.form[k].strip().strip('"')[:300]
         elif k in request.form and request.form[k] != "":
             db["settings"][k] = type(default)(float(request.form[k])) if isinstance(default, int) \
                 else type(default)(request.form[k])
@@ -407,17 +409,32 @@ def make_vertical():
     return jsonify(ok=True, done=False)
 
 
+def my_name(db=None):
+    """Who is using this PC (Settings → Your name, else the Windows user name)."""
+    import getpass
+    s = (db or store.load())["settings"]
+    if s.get("my_name"):
+        return s["my_name"]
+    try:
+        return getpass.getuser()[:40] or "me"
+    except Exception:  # noqa: BLE001
+        return "me"
+
+
 @app.post("/clips/posted")
 def clip_posted():
     """Remember where a clip was posted so the dashboard can show it."""
     where = request.form.get("where", "")
     if where not in ("youtube", "tiktok", "other"):
         return jsonify(ok=False), 400
-    db = store.load()
-    for c in db["clips"]:
-        if request.form.get("file") in c["files"]:
-            c["posted"] = sorted(set(c.get("posted") or []) | {where})
-    store.save(db)
+    with store._lock:
+        db = store.load()
+        me = my_name(db)
+        for c in db["clips"]:
+            if request.form.get("file") in c["files"]:
+                c["posted"] = sorted(set(c.get("posted") or []) | {where})
+                c.setdefault("posted_by", {})[where] = {"by": me, "t": int(time.time())}
+        store.save(db)
     return jsonify(ok=True)
 
 
@@ -429,6 +446,7 @@ def rate_clip():
     for c in db["clips"]:
         if target in c["files"]:
             c["rating"] = 0 if c.get("rating") == r else r
+            c["rating_t"] = int(time.time())  # newest 👍/👎 wins when the team folder merges
     for change in learn.retune(db):
         _log(f"🧠 learned from your ratings: {change}")
     store.save(db)
@@ -578,9 +596,11 @@ def trim_clip():
         old = list(clip["files"])
         base = clip.get("start", 0) or 0
         new = {**clip, "files": files, "start": int(base + start), "end": int(base + start + length),
-               "edited": True}
+               "edited": True, "shared": False}  # (shared again with the team, with the new files)
+        new.pop("team_from", None)
         if keep:  # the trimmed one is a new clip next to the original
-            new.update(created=int(time.time()), posted=[])
+            new.update(created=int(time.time()), posted=[], uid=store.new_uid())
+            new.pop("posted_by", None)
             new.pop("rating", None)
             db["clips"].append(new)
         else:
@@ -632,13 +652,17 @@ def delete_clip():
         gone = [c for c in db["clips"] if target in c["files"]]
         for c in gone:
             db["clips"].remove(c)
+            if c.get("uid"):  # a shared team list deletes it on the other PC too
+                db["team_deleted"][c["uid"]] = int(time.time())
             if not c.get("long") and c.get("streamer"):  # remember it for the scoreboard
                 t = db["tally"].setdefault(c["streamer"], {})
                 key = ("posted" if c.get("posted") else "liked" if c.get("rating") == 1
                        else "disliked" if c.get("rating") == -1 else "unused")
                 t[key] = t.get(key, 0) + 1
         store.save(db)
+    from . import team
     for c in gone:
+        team.forget(c, db["settings"])
         for f in c["files"]:
             if f and "/" not in f and "\\" not in f:
                 _remove_file(CLIPS_DIR / f)
@@ -667,9 +691,10 @@ def live_toggle():
 
 @app.get("/status")
 def status():
+    from . import team
     return jsonify(running=JOB["running"], log=list(LOG)[-40:],
                    live_running=live.running, live=live.status(),
-                   clips=len(store.load()["clips"]))
+                   clips=len(store.load()["clips"]), team=team.status())
 
 
 @app.get("/update/check")
@@ -738,6 +763,9 @@ def _cleanup_loop():
 
 
 threading.Thread(target=_cleanup_loop, daemon=True).start()
+if not HOSTED:  # shared clip list with a partner, through a OneDrive / Google Drive folder
+    from . import team as _team
+    threading.Thread(target=_team.loop, kwargs={"log": _log}, daemon=True).start()
 
 
 def autostart():

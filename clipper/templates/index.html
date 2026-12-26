@@ -279,6 +279,12 @@
       <label>Watermark (empty = none) <input type="text" name="watermark" value="{{ db.settings.watermark }}" placeholder="@YourChannel" style="width:150px"></label>
       <label>Hashtags <input type="text" name="hashtags" value="{{ db.settings.hashtags }}" style="width:150px"></label>
       <div class="hint">🧠 Rate clips 👍/👎 and it tunes itself · chat weight {{ db.settings.chat_weight }}</div>
+      {% if not hosted %}
+      <div class="hint" style="margin-top:12px"><b>👥 Team (share clips with your partner)</b> - same for every loadout</div>
+      <label>Your name <input type="text" name="my_name" value="{{ db.settings.my_name }}" placeholder="e.g. Bully" maxlength="40" style="width:150px"></label>
+      <label>Team folder <input type="text" name="team_folder" value="{{ db.settings.team_folder }}" placeholder="C:\Users\you\OneDrive\Team" style="width:150px"></label>
+      <div class="hint" id="teamStatus">{% if db.settings.team_folder %}Connecting…{% else %}Paste the path of a OneDrive / Google Drive folder you both share - clips, 👍👎 and "posted" then sync between your PCs.{% endif %}</div>
+      {% endif %}
       <label>Save as loadout <input type="text" name="loadout_name" value="{{ db.loadout }}" maxlength="40" style="width:150px"></label>
       <div class="hint">Keep the name to update <b>{{ db.loadout }}</b> · type a new name (e.g. LS Highlights) to save these settings as a new loadout.</div>
       <div class="row"><button class="ghost" style="flex:1">Save settings</button></div>
@@ -332,7 +338,9 @@
       <a href="{{ c.source }}" target="_blank">source</a>
       <button class="postbtn" onclick="openPost({{ c.files[0]|tojson|forceescape }})">📤 Post</button>
       {% if not c.long %}<button class="postbtn editbtn" onclick="openEdit({{ c.files[0]|tojson|forceescape }})">✂️ Edit</button>{% endif %}
-      {% for w in c.posted or [] %}<span class="posted">✓ {{ {'youtube':'YouTube','tiktok':'TikTok','other':'posted'}[w] }}</span>{% endfor %}
+      {% for w in c.posted or [] %}<span class="posted">✓ {{ {'youtube':'YouTube','tiktok':'TikTok','other':'posted'}[w] }}{% if (c.posted_by or {}).get(w) %} · {{ c.posted_by[w].by }}{% endif %}</span>{% endfor %}
+      {% if c.team_from %}<span class="posted" style="color:#7cc4ff">👤 from {{ c.team_from }}</span>{% endif %}
+      {% if c.dup_of %}<span class="posted" style="color:#ffb020" title="The same moment was clipped on both PCs - post only one">⚠ also clipped on the other PC</span>{% endif %}
       {% if c.transcript %}<a href="#" onclick="navigator.clipboard.writeText({{ (c.quote ~ '\n\n' ~ c.transcript)|tojson|forceescape }});this.textContent='copied ✓';return false">copy caption</a>{% endif %}
       <div style="margin-top:6px">
       {% for r, icon in [(1,'👍'), (-1,'👎')] %}
@@ -869,6 +877,13 @@ async function poll() {
       el.className = 'lv' + (st === 'recording' ? ' on' : '');
       if (st === "can't record") el.style.color = '#ffb020'; else el.style.color = '';
     });
+    const ts = document.getElementById('teamStatus');
+    if (ts && r.team && r.team.t) {
+      ts.textContent = r.team.error ? '⚠ ' + r.team.error
+        : '✓ Team synced ' + new Date(r.team.t * 1000).toLocaleTimeString([], {hour: 'numeric', minute: '2-digit'})
+          + ' · ' + (r.team.members.length ? 'with ' + r.team.members.join(', ') : 'waiting for your partner to connect')
+          + ' · ' + r.team.shared + ' shared clips';
+    } else if (ts && r.team && r.team.error) { ts.textContent = '⚠ ' + r.team.error; }
     const clipCount = r.clips;
     if ((wasRunning && !r.running) || (lastClips >= 0 && clipCount > lastClips)) location.reload();
     wasRunning = r.running; lastClips = clipCount;

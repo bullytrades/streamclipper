@@ -697,6 +697,7 @@ class LiveWatcher(threading.Thread):
             self.session_clips += 1
             made.append({**m, "start": buf_start + m["start"], "end": buf_start + m["end"],
                          "peak": abs_peak, "streamer": self.who, "live": True,
+                         "wall_peak": int(self.t0 + abs_peak),  # clock time of the moment (spots the same moment on 2 PCs)
                          "title": f"🔴 LIVE {stamp} · {self.title}"[:150],
                          "source": live_url(self.platform, self.name),
                          **extra, "files": out, "created": int(now)})

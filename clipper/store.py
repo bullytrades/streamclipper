@@ -28,7 +28,9 @@ DEFAULT_SETTINGS = {
     "gameplay_only": True,
     "quality_bar": 0.0,
     "vertical_style": "auto",
-    "bleep": "slurs",  # off / slurs / all (slurs + strong swears) - needs Auto captions  # TikTok layout: auto (zoom for IRL, fit for games) / fit / zoom / fill  # how picky the "is this boring?" check is: -1.5 relaxed, 0 normal, 1.5 picky      # skip Just Chatting / talking-to-camera parts
+    "bleep": "slurs",
+    "team_folder": "",  # a OneDrive / Google Drive folder shared with your partner (shared clip list)
+    "my_name": "",      # shown as "posted by …" and on clips your partner gets from you  # off / slurs / all (slurs + strong swears) - needs Auto captions  # TikTok layout: auto (zoom for IRL, fit for games) / fit / zoom / fill  # how picky the "is this boring?" check is: -1.5 relaxed, 0 normal, 1.5 picky      # skip Just Chatting / talking-to-camera parts
     "main_game": "",            # the channel's game (Roblox, GTA...) for titles & tags; empty = guess from hashtags
     "hashtags": "#roblox #funny #gaming #clips #shorts",
     "live_clips_per_hour": 8,   # cap on clips made from a live stream per hour
@@ -36,7 +38,7 @@ DEFAULT_SETTINGS = {
 }
 
 # Settings that belong to this computer, not to a channel: loadouts never change these.
-MACHINE_KEYS = {"start_with_windows", "live_check_minutes", "chat_weight"}
+MACHINE_KEYS = {"start_with_windows", "live_check_minutes", "chat_weight", "team_folder", "my_name"}
 
 _lock = threading.RLock()
 
@@ -57,7 +59,10 @@ def load():
             db["settings"].setdefault(k, v)
         for k in ("streamers", "processed", "clips", "folders"):
             db.setdefault(k, [])
-        db.setdefault("tally", {})  # per streamer: what happened to clips that were deleted (for the scoreboard)
+        db.setdefault("tally", {})
+        db.setdefault("team_deleted", {})  # uid -> time: clips deleted here (so a shared team list deletes them too)
+        for c in db["clips"]:
+            c.setdefault("uid", new_uid())  # per streamer: what happened to clips that were deleted (for the scoreboard)
         if not db.get("loadouts"):  # first time: today's settings become the first loadout
             name = (db["settings"].get("channel_name") or "My settings").strip()[:40] or "My settings"
             db["loadouts"] = {name: loadout_values(db["settings"])}
@@ -151,8 +156,15 @@ def remove_streamer(platform, name):
     return len(db["streamers"]) < before
 
 
+def new_uid():
+    import uuid
+    return uuid.uuid4().hex[:12]
+
+
 def add_clips(clips):
     """Append clips to the library (thread-safe read-modify-write)."""
+    for c in clips:
+        c.setdefault("uid", new_uid())  # stays the same on every PC that shares the clip
     with _lock:
         db = load()
         db["clips"].extend(clips)
