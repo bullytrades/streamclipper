@@ -166,6 +166,75 @@ def discover_add():
     return jsonify(ok=True)
 
 
+@app.get("/chat")
+def chat_list():
+    """Messages + clips sent between the team's PCs (through the team folder)."""
+    from . import team
+    db = store.load()
+    s = db["settings"]
+    if not team.root(s):
+        return jsonify(ready=False, me=my_name(db), messages=[])
+    try:
+        msgs = team.messages(s)
+    except OSError as e:
+        return jsonify(ready=False, me=my_name(db), messages=[], error=str(e)[:200])
+    if time.time() - team.status().get("t", 0) > 10:  # pick up the newest clips while the chat is open
+        threading.Thread(target=_safe_sync, daemon=True).start()
+    by_uid = {c.get("uid"): c for c in db["clips"]}
+    titles = _post_titles([c for c in by_uid.values() if c], db) if msgs else {}
+    for m in msgs:
+        c = by_uid.get(m.get("clip")) if m.get("clip") else None
+        if m.get("clip"):
+            m["clip_file"] = c["files"][0] if c else None  # None: still on its way through the cloud folder
+            m["clip_title"] = titles.get(c["files"][0], c.get("title", "")) if c else ""
+            m["clip_vertical"] = bool(c) and any("vertical" in f for f in c["files"])
+            m["clip_posted"] = (c or {}).get("posted") or []
+    return jsonify(ready=True, me=team._safe(my_name(db)), messages=msgs, read_t=db.get("chat_read", 0))
+
+
+@app.post("/chat/send")
+def chat_send():
+    from . import team
+    text, target = request.form.get("text", ""), request.form.get("file", "")
+    uid = None
+    with store._lock:
+        db = store.load()
+        if target:
+            clip = next((c for c in db["clips"] if target in (c.get("files") or [])), None)
+            if not clip:
+                return jsonify(ok=False, error="That clip is gone"), 404
+            uid = clip["uid"]
+            if not clip.get("team_from"):  # make sure it goes to the team folder, even if it's old
+                clip["send_now"] = True
+            store.save(db)
+    if not text.strip() and not uid:
+        return jsonify(ok=False, error="Type a message"), 400
+    try:
+        msg = team.send(db["settings"], my_name(db), text, uid)
+    except (ValueError, OSError) as e:
+        return jsonify(ok=False, error=str(e)[:200]), 400
+    if uid:  # share it right now instead of waiting for the next sync
+        threading.Thread(target=lambda: _safe_sync(), daemon=True).start()
+    return jsonify(ok=True, message=msg)
+
+
+def _safe_sync():
+    from . import team
+    try:
+        team.sync_once(_log)
+    except Exception as e:  # noqa: BLE001
+        _log(f"👥 team sync problem: {str(e)[:200]}")
+
+
+@app.post("/chat/read")
+def chat_read():
+    with store._lock:
+        db = store.load()
+        db["chat_read"] = time.time()
+        store.save(db)
+    return jsonify(ok=True)
+
+
 @app.get("/scoreboard/data")
 def scoreboard_data():
     """Which streamers give the best clips: 👍, posted and kept clips count for them; 👎 and deleted against."""
@@ -696,9 +765,14 @@ def live_toggle():
 @app.get("/status")
 def status():
     from . import team
+    db = store.load()
+    try:
+        unread = team.unread(db["settings"], my_name(db), db.get("chat_read", 0))
+    except OSError:
+        unread = 0
     return jsonify(running=JOB["running"], log=list(LOG)[-40:],
                    live_running=live.running, live=live.status(),
-                   clips=len(store.load()["clips"]), team=team.status())
+                   clips=len(db["clips"]), team=team.status(), unread=unread)
 
 
 @app.get("/update/check")

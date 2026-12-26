@@ -107,6 +107,27 @@
   .cb-list li button { padding:4px 10px }
   .cb-list li button:disabled { opacity:.3; cursor:default }
   .editbtn { background:#3a3a46 }
+  #chatBtn { position:fixed; right:18px; bottom:84px; z-index:45; width:58px; height:58px; border-radius:50%; font-size:26px;
+             padding:0; box-shadow:0 6px 20px #0008 }
+  #chatBtn .badge { position:absolute; top:-4px; right:-4px; background:#ff2d55; color:#fff; border-radius:12px; min-width:22px; height:22px;
+                    font-size:13px; line-height:22px; font-weight:700; display:none }
+  #chat { position:fixed; z-index:60; inset:0; background:var(--card); display:none; flex-direction:column }
+  #chat.open { display:flex }
+  @media (min-width:700px){ #chat { inset:auto 18px 18px auto; width:400px; height:min(680px, 85vh); border:1px solid var(--line);
+                                     border-radius:18px; box-shadow:0 10px 40px #000a } }
+  #chat header { position:static; display:flex; align-items:center; gap:8px; padding:12px 14px; border-bottom:1px solid var(--line) }
+  #chat header b { flex:1; font-size:17px }
+  #chatMsgs { flex:1; overflow:auto; padding:12px; display:flex; flex-direction:column; gap:8px }
+  .bub { max-width:80%; padding:8px 12px; border-radius:16px; background:#2a2a36; align-self:flex-start; font-size:15px; word-wrap:break-word }
+  .bub.me { align-self:flex-end; background:var(--accent); color:#fff }
+  .bub .who { font-size:11px; opacity:.7; margin-bottom:2px }
+  .bub video { width:100%; max-height:300px; border-radius:10px; background:#000; margin:4px 0; display:block }
+  .bub .ct { font-size:13px; font-weight:600; margin:2px 0 6px }
+  .bub button { padding:6px 12px; font-size:13px; margin:2px 4px 2px 0 }
+  .bub.me button { background:#fff3; }
+  #chatForm { display:flex; gap:8px; padding:10px; border-top:1px solid var(--line); align-items:flex-end }
+  #chatForm input { flex:1 } #chatForm button { padding:10px 16px }
+  #chatAttach { display:none; margin:0 10px; padding:6px 10px; border:1px solid var(--accent); border-radius:10px; font-size:13px }
   .dv-tabs { display:flex; gap:6px; margin:8px 0; flex-wrap:wrap }
   .dv-tabs button { padding:6px 12px; font-size:14px; background:transparent; border:1px solid var(--line); color:var(--muted) }
   .dv-tabs button.on { background:var(--accent); color:#fff; border-color:var(--accent) }
@@ -338,6 +359,7 @@
       <a href="{{ c.source }}" target="_blank">source</a>
       <button class="postbtn" onclick="openPost({{ c.files[0]|tojson|forceescape }})">📤 Post</button>
       {% if not c.long %}<button class="postbtn editbtn" onclick="openEdit({{ c.files[0]|tojson|forceescape }})">✂️ Edit</button>{% endif %}
+      {% if not hosted %}<button class="postbtn editbtn" onclick="openChat({{ c.files[0]|tojson|forceescape }})" title="Send this clip to your partner">📨 Send</button>{% endif %}
       {% for w in c.posted or [] %}<span class="posted">✓ {{ {'youtube':'YouTube','tiktok':'TikTok','other':'posted'}[w] }}{% if (c.posted_by or {}).get(w) %} · {{ c.posted_by[w].by }}{% endif %}</span>{% endfor %}
       {% if c.team_from %}<span class="posted" style="color:#7cc4ff">👤 from {{ c.team_from }}</span>{% endif %}
       {% if c.dup_of %}<span class="posted" style="color:#ffb020" title="The same moment was clipped on both PCs - post only one">⚠ also clipped on the other PC</span>{% endif %}
@@ -361,6 +383,15 @@
   {% else %}<div class="empty">No clips yet — add a streamer and hit Scan, or paste a video URL.</div>{% endif %}
 </section>
 </main>
+{% if not hosted %}
+<button id="chatBtn" onclick="openChat()" title="Team chat">💬<span class="badge" id="chatBadge"></span></button>
+<div id="chat">
+  <header><b>💬 Team chat</b><button type="button" class="ghost" onclick="closeChat()">✕</button></header>
+  <div id="chatMsgs"></div>
+  <div id="chatAttach"></div>
+  <form id="chatForm" onsubmit="chatSend(); return false"><input id="chatText" placeholder="Message…" autocomplete="off" maxlength="1000"><button>Send</button></form>
+</div>
+{% endif %}
 <div id="editModal" onclick="if(event.target===this)closeEdit()">
   <div class="pm" id="edBox">
     <h3>✂️ Trim this clip</h3>
@@ -593,6 +624,78 @@ async function cbSave() {
     if (!j.ok) throw new Error(j.error);
     toast('Combined ✓ ' + tfmt(j.length) + ' long'); setTimeout(() => location.reload(), 600);
   } catch (e) { toast(e.message || 'Couldn\'t combine'); b.disabled = false; b.textContent = '🔗 Combine into one clip'; }
+}
+// ---------- team chat
+let needReload = false;  // new clips arrived while a window was open: refresh once it's closed
+let CHAT = {open: false, attach: null, last: '', timer: null, unread: 0};
+function closeChat() { CHAT.open = false; document.getElementById('chat').classList.remove('open'); clearInterval(CHAT.timer);
+  document.querySelectorAll('#chatMsgs video').forEach(v => v.pause()); }
+async function openChat(file) {
+  CHAT.open = true; document.getElementById('chat').classList.add('open');
+  CHAT.attach = file || null; drawAttach();
+  await loadChat(true); clearInterval(CHAT.timer); CHAT.timer = setInterval(() => loadChat(false), 4000);
+  document.getElementById('chatText').focus();
+}
+function drawAttach() {
+  const a = document.getElementById('chatAttach');
+  if (!CHAT.attach) { a.style.display = 'none'; return; }
+  const card = document.querySelector('.clip[data-file="' + CSS.escape(CHAT.attach) + '"]');
+  a.style.display = 'block'; a.textContent = '📎 ' + ((card && card.querySelector('.t') || {}).textContent || CHAT.attach) + '  ';
+  const x = document.createElement('a'); x.href = '#'; x.textContent = '✕ remove'; x.onclick = e => { e.preventDefault(); CHAT.attach = null; drawAttach(); };
+  a.appendChild(x);
+}
+function tShort(t) { const d = new Date(t * 1000), now = new Date();
+  return (d.toDateString() === now.toDateString() ? '' : d.toLocaleDateString([], {month: 'short', day: 'numeric'}) + ' ')
+    + d.toLocaleTimeString([], {hour: 'numeric', minute: '2-digit'}); }
+async function loadChat(scroll) {
+  let j; try { j = await (await fetch('/chat')).json(); } catch (e) { return; }
+  const box = document.getElementById('chatMsgs');
+  if (!j.ready) {
+    box.innerHTML = '<div class="hint" style="padding:10px">To chat and send clips, both of you set up the <b>team folder</b> first: '
+      + 'Settings → 👥 Team → <b>Your name</b> + <b>Team folder</b> (a OneDrive / Google Drive folder you share), then Save.'
+      + (j.error ? '<br>⚠ ' + j.error : '') + '</div>';
+    return;
+  }
+  const key = JSON.stringify(j.messages.map(m => [m.id, m.clip_file, (m.clip_posted || []).length]));
+  if (key !== CHAT.last) {
+    CHAT.last = key;
+    const atBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 80;
+    box.innerHTML = '';
+    if (!j.messages.length) box.innerHTML = '<div class="hint" style="padding:10px">No messages yet. Press <b>📨 Send</b> on a clip to send it to your partner, or type below.</div>';
+    j.messages.forEach(m => {
+      const b = document.createElement('div'); b.className = 'bub' + (m.from === j.me ? ' me' : '');
+      const who = document.createElement('div'); who.className = 'who'; who.textContent = (m.from === j.me ? 'You' : m.from) + ' · ' + tShort(m.t); b.appendChild(who);
+      if (m.clip) {
+        if (m.clip_file) {
+          const v = document.createElement('video'); v.controls = true; v.playsInline = true; v.preload = 'metadata';
+          v.src = '/clips/' + encodeURIComponent(m.clip_file); b.appendChild(v);
+          const ct = document.createElement('div'); ct.className = 'ct'; ct.textContent = m.clip_title || ''; b.appendChild(ct);
+          const post = document.createElement('button'); post.type = 'button'; post.textContent = '📤 Post';
+          post.onclick = () => { closeChat(); openPost(m.clip_file); }; b.appendChild(post);
+          if ((m.clip_posted || []).length) { const pd = document.createElement('span'); pd.style.fontSize = '12px'; pd.textContent = ' ✓ posted'; b.appendChild(pd); }
+        } else {
+          const w = document.createElement('div'); w.className = 'ct'; w.textContent = '⏳ clip on its way… (the cloud folder is still syncing it)'; b.appendChild(w);
+        }
+      }
+      if (m.text) { const t = document.createElement('div'); t.textContent = m.text; b.appendChild(t); }
+      box.appendChild(b);
+    });
+    if (scroll || atBottom) box.scrollTop = box.scrollHeight;
+  }
+  fetch('/chat/read', {method: 'POST'}); setBadge(0);
+}
+async function chatSend() {
+  const input = document.getElementById('chatText'), text = input.value.trim();
+  if (!text && !CHAT.attach) return;
+  const body = new FormData(); body.append('text', text); if (CHAT.attach) body.append('file', CHAT.attach);
+  const r = await (await fetch('/chat/send', {method: 'POST', body})).json();
+  if (!r.ok) { toast(r.error || "Couldn't send"); return; }
+  input.value = ''; CHAT.attach = null; drawAttach(); await loadChat(true);
+}
+function setBadge(n) {
+  const b = document.getElementById('chatBadge'); if (!b) return;
+  if (n > CHAT.unread && !CHAT.open) toast('💬 New message from your partner');
+  CHAT.unread = n; b.textContent = n > 9 ? '9+' : n; b.style.display = n ? 'block' : 'none';
 }
 // ---------- best streamers scoreboard
 let SB_DAYS = 0;
@@ -935,8 +1038,11 @@ async function poll() {
           + ' · ' + (r.team.members.length ? 'with ' + r.team.members.join(', ') : 'waiting for your partner to connect')
           + ' · ' + r.team.shared + ' shared clips';
     } else if (ts && r.team && r.team.error) { ts.textContent = '⚠ ' + r.team.error; }
+    if (typeof r.unread === 'number' && !CHAT.open) setBadge(r.unread);
     const clipCount = r.clips;
-    if ((wasRunning && !r.running) || (lastClips >= 0 && clipCount > lastClips)) location.reload();
+    const busy = CHAT.open || document.querySelector('#postModal.open, #editModal.open');  // don't refresh while they're in a window
+    if (!busy && (needReload || (wasRunning && !r.running) || (lastClips >= 0 && clipCount > lastClips))) location.reload();
+    if (busy && ((wasRunning && !r.running) || (lastClips >= 0 && clipCount > lastClips))) needReload = true;
     wasRunning = r.running; lastClips = clipCount;
   } catch (e) {}
   setTimeout(poll, 2000);
