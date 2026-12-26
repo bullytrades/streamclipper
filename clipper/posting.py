@@ -171,7 +171,11 @@ def channel_game(settings):
             return "IRL"
         if re.fullmatch(r"(?i)gta\s*(6|vi)?|grand theft auto( vi| 6)?", g):
             return "GTA 6"
-        return "GTA V" if re.fullmatch(r"(?i)gta\s*(5|v|online)|grand theft auto (v|5)", g) else g
+        if re.fullmatch(r"(?i)gta\s*(5|v|online)|grand theft auto (v|5)", g):
+            return "GTA V"
+        if g.lower() == "roblox":
+            return "Roblox"
+        return g if g != g.lower() else g.title()  # "fortnite" -> "Fortnite"
     text = " ".join([settings.get("hashtags") or "", settings.get("channel_name") or ""]).lower()
     if re.search(r"(?<![a-z])irl(?![a-z])|streets?\b|in real life", text):  # e.g. "Clip The Streets"
         return "IRL"
@@ -504,11 +508,20 @@ def post_text(clip, settings, streamers, variant=0):
     channel = (settings.get("channel_name") or "").strip()
     mood, game, fam = find_mood(clip), find_game(clip, settings), channel_game(settings)
     title = make_title(clip, display, bool(vertical_file), settings, variant)
+    from . import trends
+    hot = trends.matching(clip, fam)  # trending right now AND really what this clip is about
+    if hot and hot[0].lower() not in title.lower() and variant % 3 != 2:  # (every 3rd 🎲 leaves it out)
+        m = re.match(r"^(.*?)(\s*(?:#\w+\s*)*)$", title)
+        body, tail = (m.group(1), m.group(2)) if m else (title, "")
+        if len(body) + len(hot[0]) + len(tail) + 3 <= 95:
+            title = f"{body} | {hot[0]}{tail}"
     clean_title = re.sub(r"\s*#\w+", "", title).strip()
 
     core = [_tag(fam)] if fam else (["#roblox"] if game == "Roblox" else [])
     if game and game != fam:
         core.append(_tag(game))
+    for h in hot[:1]:
+        core.append(_tag(h))
     if vertical_file:
         core.append("#shorts")
     if name:
@@ -536,8 +549,10 @@ def post_text(clip, settings, streamers, variant=0):
                   "fail": f"{word} fails"}.get(mood, f"{word} funny"), f"{word} shorts", "funny moments"]
     if channel:
         keywords.append(channel)
+    keywords[:0] = hot[:2]
     tag_words = list(dict.fromkeys(k.lower() for k in keywords))
     return {"title": title, "description": description, "caption": _trim(caption, TIKTOK_MAX),
             "tags": ", ".join(tag_words)[:480], "file": file, "vertical": bool(vertical_file),
             "posted": clip.get("posted") or [], "mood": mood, "game": game,
+            "trending": [{"phrase": p["phrase"], "match": p["phrase"] in hot} for p in trends.get(fam)[:8]],
             "options": len(title_options(clip, display, settings))}

@@ -763,6 +763,8 @@ def _cleanup_loop():
 
 
 threading.Thread(target=_cleanup_loop, daemon=True).start()
+from . import trends as _trends
+threading.Thread(target=_trends.loop, kwargs={"log": _log}, daemon=True).start()  # what's hot this week
 if not HOSTED:  # shared clip list with a partner, through a OneDrive / Google Drive folder
     from . import team as _team
     threading.Thread(target=_team.loop, kwargs={"log": _log}, daemon=True).start()

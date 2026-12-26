@@ -92,6 +92,9 @@ Set the loadout's **Game** to `IRL` (a channel name with "IRL" or "Streets" in i
 - **TikTok layout:** Auto uses *Zoom* for IRL (people bigger). Settings → TikTok layout also has Fit and Fill.
 - Titles, captions and hashtags are written for IRL (#irl, #irlclips…, no game words).
 
+## Trending now
+Every few hours StreamClipper looks at this week's most-watched YouTube videos for each loadout's topic (Roblox, GTA 6, IRL) and finds the names everyone is using (e.g. a new Roblox game). When a clip is really about one (it's in the stream title or what was said), the title gets "| Grow a Garden" and the tags get #growagarden. The 📤 Post window shows them as **🔥 Trending now** chips - ✓ green = this clip is about it; tap one to add it.
+
 ## Team: shared clip list with your partner
 Both PCs use one folder that OneDrive / Google Drive / Dropbox keeps in sync. In **Settings → 👥 Team** type **Your name** and paste the **Team folder** path (the same shared folder on both PCs), then Save. Every ~45 seconds:
 - clips made on one PC show up on the other (marked **👤 from …**); recent clips (last 3 days) are shared when you first turn it on
