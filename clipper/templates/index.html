@@ -430,7 +430,9 @@
   <div class="pm" id="vcBox" style="display:none">
     <h3>🎯 Viewer clips</h3>
     <div class="hint">The moments viewers clipped the most (last day) on Twitch &amp; Kick, for your streamers and the biggest live ones. <b>Many people clipping the same moment = a banger.</b> Tap <b>✂️ Clip it</b> to make your own clip of it (your captions, layout and watermark).</div>
-    <div id="vcList" style="max-height:55vh;overflow:auto"></div>
+    <div class="dv-tabs" id="vcTabs"></div>
+    <div id="vcErr" class="hint" style="color:#ffb020"></div>
+    <div id="vcList" style="max-height:50vh;overflow:auto"></div>
     <div class="ed-row"><button type="button" class="ghost" onclick="loadViewer(true)">↻ Refresh</button><button type="button" class="ghost" onclick="closeEdit();if(VC_MADE)location.reload()">Done</button></div>
   </div>
   <div class="pm" id="dvBox" style="display:none">
@@ -737,7 +739,7 @@ function setBadge(n) {
   CHAT.unread = n; b.textContent = n > 9 ? '9+' : n; b.style.display = n ? 'block' : 'none';
 }
 // ---------- 🎯 viewer clips
-let VC = null, VC_ONLY = '', VC_MADE = false;
+let VC = null, VC_ONLY = '', VC_MADE = false, VC_TAB = 'all';
 function openViewer(only) {
   ['edBox', 'cbBox', 'lpBox', 'sbBox', 'dvBox'].forEach(id => document.getElementById(id).style.display = 'none');
   document.getElementById('vcBox').style.display = '';
@@ -750,13 +752,27 @@ async function loadViewer(refresh) {
   if (!VC || refresh) list.innerHTML = '<div class="hint">⏳ Looking at what viewers clipped… (up to 30 seconds)</div>';
   try { VC = await (await fetch('/viewerclips/data?' + new URLSearchParams({refresh: refresh ? 1 : 0, streamer: VC_ONLY}))).json(); }
   catch (e) { list.innerHTML = '<div class="hint">Couldn\'t load - try again.</div>'; return; }
+  vcDraw();
+}
+function vcDraw() {
+  const list = document.getElementById('vcList'), tabs = document.getElementById('vcTabs');
+  tabs.innerHTML = '';
+  [['all', 'All'], ['kick', 'Kick'], ['twitch', 'Twitch']].forEach(([k, label]) => {
+    const n = VC.moments.filter(m => k === 'all' || m.platform === k).length;
+    const b = document.createElement('button'); b.type = 'button'; b.textContent = label + ' (' + n + ')';
+    if (k === VC_TAB) b.className = 'on'; b.onclick = () => { VC_TAB = k; vcDraw(); }; tabs.appendChild(b);
+  });
+  const errs = VC.errors.filter(e => VC_TAB === 'all' || e.startsWith(VC_TAB + '/'));
+  const kickBlocked = errs.find(e => e.includes('⬆ Update'));
+  document.getElementById('vcErr').textContent = errs.length
+    ? '⚠ ' + (kickBlocked ? kickBlocked.split(': ').slice(1).join(': ') : errs.length + " streamer(s) couldn't be checked: " + errs.slice(0, 2).join(' · ')) : '';
   list.innerHTML = '';
-  if (!VC.moments.length) {
-    list.innerHTML = '<div class="hint">No viewer clips found yet' + (VC.checked ? ' (checked ' + VC.checked + ' streamers)' : ' - add Twitch / Kick streamers first') + '.'
-      + (VC.errors.length ? '<br>⚠ ' + VC.errors.slice(0, 2).join('<br>') : '') + '</div>';
+  const shown = VC.moments.filter(m => VC_TAB === 'all' || m.platform === VC_TAB);
+  if (!shown.length) {
+    list.innerHTML = '<div class="hint">No viewer clips found here yet' + (VC.checked ? ' (checked ' + VC.checked + ' streamers)' : ' - add Twitch / Kick streamers first') + '.</div>';
     return;
   }
-  VC.moments.forEach(m => {
+  shown.forEach(m => {
     const div = document.createElement('div'); div.className = 'dv-row';
     const pic = m.thumb ? Object.assign(document.createElement('img'), {src: m.thumb, referrerPolicy: 'no-referrer', loading: 'lazy'})
                         : Object.assign(document.createElement('span'), {className: 'ph', textContent: '🎬'});

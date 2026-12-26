@@ -1,4 +1,5 @@
-yt-dlp[default]>=2025.11
+# curl-cffi: lets StreamClipper look like a real browser - Kick blocks plain requests
+yt-dlp[default,curl-cffi]>=2025.11
 # JavaScript engine yt-dlp needs for YouTube
 deno
 flask>=3.0

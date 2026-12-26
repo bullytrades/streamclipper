@@ -214,8 +214,11 @@ def _viewer_sources(db):
     from . import discover
     from .posting import channel_game
     out = [(s["platform"], s["name"]) for s in db["streamers"] if s["platform"] in ("twitch", "kick")]
+    fam = channel_game(db["settings"]) or ""
+    for p in ("kick", "twitch"):  # the well-known names for this kind of channel - even when Kick's live list is blocked
+        out += [(p, n) for n in (discover.FAMOUS.get(fam) or {}).get(p, [])]
     try:  # plus the biggest live streamers for this loadout (cached lists - no extra wait)
-        data = discover.popular(channel_game(db["settings"]) or "", english=True)
+        data = discover.popular(fam, english=True)
         for p in ("twitch", "kick"):
             out += [(p, r["name"]) for r in (data.get(p) or {}).get("live", [])[:8]]
     except Exception:  # noqa: BLE001
@@ -225,7 +228,8 @@ def _viewer_sources(db):
         if (p, n.lower()) not in seen:
             seen.add((p, n.lower()))
             uniq.append((p, n))
-    return uniq[:24]
+    kick = [x for x in uniq if x[0] == "kick"][:12]  # both platforms always get a fair share
+    return kick + [x for x in uniq if x[0] == "twitch"][:12]
 
 
 @app.get("/viewerclips/data")

@@ -62,28 +62,54 @@ def twitch_clips(login, period="LAST_DAY", n=50, sort="VIEWS_DESC"):
     raise last or RuntimeError("Twitch didn't answer")
 
 
+def _find_clips(obj, out):
+    """Kick changes its answers now and then: collect anything that looks like a clip."""
+    if isinstance(obj, dict):
+        if obj.get("id") and ("clip_url" in obj or "video_url" in obj or "view_count" in obj or "views" in obj):
+            out.append(obj)
+            return
+        for v in obj.values():
+            _find_clips(v, out)
+    elif isinstance(obj, list):
+        for v in obj:
+            _find_clips(v, out)
+
+
+def kick_blocked_hint(err):
+    e = str(err)
+    if "403" in e or "Forbidden" in e or "blocked" in e.lower() or "cloudflare" in e.lower():
+        try:
+            import yt_dlp
+            with yt_dlp.YoutubeDL({"quiet": True}) as y:
+                if not y._get_available_impersonate_targets():
+                    return "Kick blocked it - click ⬆ Update (it installs the part that lets StreamClipper talk to Kick), then restart"
+        except Exception:  # noqa: BLE001
+            pass
+        return "Kick blocked the request - try again in a bit"
+    return e[:100]
+
+
 def kick_clips(slug, n=40):
     from .live import kick_json
-    data = None
-    for url in (f"https://kick.com/api/v2/channels/{slug}/clips?sort=view&time=day",
-                f"https://kick.com/api/v2/channels/{slug}/clips?sort=view&time=week"):
+    rows, last = [], None
+    for url in (f"https://kick.com/api/v2/channels/{slug}/clips?cursor=0&sort=view&time=day",
+                f"https://kick.com/api/v2/channels/{slug}/clips?sort=view&time=day",
+                f"https://kick.com/api/v2/channels/{slug}/clips?cursor=0&sort=view&time=week"):  # quiet day: this week
         try:
-            data = kick_json(url)
-            if data:
-                break
-        except Exception:  # noqa: BLE001
+            _find_clips(kick_json(url), rows)
+        except Exception as e:  # noqa: BLE001
+            last = e
             continue
-    if data is None:
-        raise RuntimeError("Kick didn't answer")
-    rows = data.get("clips") if isinstance(data, dict) else data
-    if isinstance(rows, dict):
-        rows = rows.get("data") or []
+        if rows:
+            break
+    if not rows and last is not None:
+        raise RuntimeError(kick_blocked_hint(last))
     out = []
-    for c in (rows or [])[:n]:
+    for c in rows[:n]:
         if not isinstance(c, dict) or not c.get("id"):
             continue
         out.append({"platform": "kick", "streamer": slug, "id": str(c["id"]), "title": c.get("title") or "",
-                    "views": int(c.get("view_count") or c.get("views") or 0), "created": _ts(c.get("created_at")),
+                    "views": int(c.get("view_count") or c.get("views") or 0), "created": _ts(c.get("created_at") or c.get("started_at")),
                     "length": float(c.get("duration") or 30),
                     "offset": None, "vod": c.get("livestream_id") or c.get("video_id"),
                     "thumb": c.get("thumbnail_url") or "", "by": ((c.get("creator") or {}).get("username") or ""),
@@ -102,7 +128,7 @@ def clips_for(platform, name):
 
 # ----------------------------------------------------------------------------- grouping
 
-def moments(clips, max_age_hours=36):
+def moments(clips, max_age_hours=8 * 24):
     """Group clips of the same moment. A moment = the clips of one stream within SAME_MOMENT seconds
     (by where they are in the stream, else by when they were made)."""
     old = time.time() - max_age_hours * 3600
