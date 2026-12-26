@@ -290,6 +290,7 @@ class HlsRecorder(threading.Thread):
     def run(self):
         from urllib.parse import urljoin
         done, piece, out, length, misses = set(), 0, None, 0.0, 0
+        init, init_uri = None, None  # fMP4 streams (Twitch "Enhanced Broadcasting"): every file starts with this header
         try:
             while not self.halt.is_set():
                 t = time.time()
@@ -311,6 +312,14 @@ class HlsRecorder(threading.Thread):
                             dur = float(line[8:].split(",")[0])
                         except ValueError:
                             dur = 2.0
+                    elif line.startswith("#EXT-X-MAP:"):
+                        m = re.search(r'URI="([^"]+)"', line)
+                        if m and m.group(1) != init_uri:
+                            try:
+                                init, init_uri = self._get(urljoin(self.url, m.group(1))), m.group(1)
+                            except Exception:  # noqa: BLE001 - try again on the next playlist
+                                init, init_uri = None, None
+                            new_part = True  # a new header = a new file
                     elif line.startswith("#EXT-X-DISCONTINUITY"):
                         new_part = True  # e.g. an ad starts/ends: begin a new file so timestamps stay clean
                     elif line and not line.startswith("#"):
@@ -320,12 +329,16 @@ class HlsRecorder(threading.Thread):
                                 data = self._get(urljoin(self.url, line))
                             except Exception:  # noqa: BLE001 - lost this one piece, keep going
                                 data = None
+                            if data and data[4:8] in (b"moof", b"styp", b"sidx", b"emsg", b"prft") and init is None:
+                                data = None  # an fMP4 piece without its header can't be read: skip until we have it
                             if data:
                                 if out is not None and (length >= SEGMENT_SECONDS or (new_part and length > 0)):
                                     out.close()
                                     out, piece, length = None, piece + 1, 0.0
                                 if out is None:
-                                    out = open(self.pattern % piece, "wb")
+                                    out = open(self.pattern % piece, "wb")  # (ffmpeg reads fMP4 inside .ts fine: it looks at the data)
+                                    if init:
+                                        out.write(init)
                                 out.write(data)
                                 length += dur
                             new_part = False
