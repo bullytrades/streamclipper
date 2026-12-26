@@ -332,6 +332,10 @@ def make(moment, log=print):
                 raise
             video = _direct(moment["direct"], log)
         length = max(1.0, float(duration(video) or moment["length"]))
+        a_len = stream_lengths(video)[1]
+        if 1.0 < a_len < length - 1.5:
+            log(f"  the clip's sound stops at {a_len:.0f}s of {length:.0f}s - cutting it there")
+            length = a_len
         loud, _ = detect.audio_features(video)
         a, b, inside = sound_range(loud, 0, length) if len(loud) else (0, length, False)
         b = min(length, b) if b < len(loud) else length
@@ -375,20 +379,43 @@ def _make_youtube(moment, s, who, log):
     DOWNLOAD_DIR.mkdir(parents=True, exist_ok=True)
     tmpl = str(DOWNLOAD_DIR / f"ytpart_{moment['best_id']}.%(ext)s")
     opts = base_opts(outtmpl=tmpl, format="bv*[height<=1080]+ba/b[height<=1080]/b", merge_output_format="mp4",
-                     download_ranges=download_range_func(None, [(lo, hi)]), force_keyframes_at_cuts=True)
-    with yt_dlp.YoutubeDL(opts) as ydl:
-        info = ydl.extract_info(moment["video_url"], download=True)
-        video = Path(ydl.prepare_filename(info)).with_suffix(".mp4")
-        if not video.exists():
-            video = Path(ydl.prepare_filename(info))
+                     download_ranges=download_range_func(None, [(lo, hi)]), force_keyframes_at_cuts=True,
+                     # YouTube drops long connections: without this the sound could just stop part-way
+                     external_downloader_args={"ffmpeg_i": ["-reconnect", "1", "-reconnect_streamed", "1",
+                                                            "-reconnect_on_network_error", "1", "-reconnect_delay_max", "10"]})
+    video, best = None, -1.0
+    for attempt in range(3):  # check the sound came down whole; if not, try again
+        with yt_dlp.YoutubeDL(opts) as ydl:
+            info = ydl.extract_info(moment["video_url"], download=True)
+            got = Path(ydl.prepare_filename(info)).with_suffix(".mp4")
+            if not got.exists():
+                got = Path(ydl.prepare_filename(info))
+        v_len, a_len = stream_lengths(got)
+        if a_len >= v_len - 1.5:
+            if video and video != got:
+                video.unlink(missing_ok=True)
+            video = got
+            break
+        log(f"  the sound came down cut short ({a_len:.0f}s of {v_len:.0f}s) - downloading that part again…")
+        if a_len > best:  # keep the best try
+            keep = got.with_name(got.stem + f"_try{attempt}.mp4")
+            got.replace(keep)
+            if video:
+                video.unlink(missing_ok=True)
+            video, best = keep, a_len
+        else:
+            got.unlink(missing_ok=True)
     try:
         from .editor import duration
         length = float(duration(video) or (hi - lo))
+        length = min(length, stream_lengths(video)[1] or length)  # never longer than the sound
         loud, _ = detect.audio_features(video)
         # the loudest moment of the most-replayed part, with the loadout's before / after
         peak = int(np.argmax(loud)) if len(loud) else int(length / 2)
         before, after = int(s.get("clip_before", 20)), int(s.get("clip_after", 10))
         start, end = max(0, peak - before), min(length, peak + after)
+        if end - start < before + after:  # near an edge: slide the window instead of losing length
+            start, end = max(0, min(start, end - before - after)), min(length, max(end, start + before + after))
         start, end2, inside = sound_range(loud, start, end) if len(loud) else (start, end, False)
         end = min(end, end2) if end2 < len(loud) else end
         _muted_note(0, inside, log, who)
@@ -405,6 +432,18 @@ def _make_youtube(moment, s, who, log):
     MAKING[moment["key"]] = "done"
     log(f"✅ 🎯 clip ready: {who} - \"{moment['title'][:60]}\" (most replayed part)")
     return clip
+
+
+def stream_lengths(path):
+    """(video seconds, sound seconds) of a file - from the last packets, so a cut-short track shows."""
+    import subprocess
+
+    def last(kind):
+        r = subprocess.run(["ffprobe", "-v", "error", "-select_streams", kind, "-show_entries", "packet=pts_time",
+                            "-of", "csv=p=0", str(path)], capture_output=True, text=True)
+        times = [float(x) for x in r.stdout.split() if x.replace(".", "", 1).replace("-", "", 1).isdigit()]
+        return max(times) if times else 0.0
+    return last("v:0"), last("a:0")
 
 
 def _direct(url, log):
