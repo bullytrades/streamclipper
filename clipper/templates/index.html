@@ -374,6 +374,7 @@
       {% if not hosted %}<button class="postbtn editbtn" onclick="openChat({{ c.files[0]|tojson|forceescape }})" title="Send this clip to your partner">📨 Send</button>{% endif %}
       {% for w in c.posted or [] %}<span class="posted">✓ {{ {'youtube':'YouTube','tiktok':'TikTok','other':'posted'}[w] }}{% if (c.posted_by or {}).get(w) %} · {{ c.posted_by[w].by }}{% endif %}</span>{% endfor %}
       {% if c.team_from %}<span class="posted" style="color:#7cc4ff">👤 from {{ c.team_from }}</span>{% endif %}
+      {% if c.muted_part %}<span class="posted" style="color:#ffb020" title="Twitch / YouTube muted part of the sound (copyrighted music) - watch it before posting, or ✂️ Edit that part out">🔇 part of the sound was muted</span>{% endif %}
       {% if c.dup_of %}<span class="posted" style="color:#ffb020" title="The same moment was clipped on both PCs - post only one">⚠ also clipped on the other PC</span>{% endif %}
       {% if c.transcript %}<a href="#" onclick="navigator.clipboard.writeText({{ (c.quote ~ '\n\n' ~ c.transcript)|tojson|forceescape }});this.textContent='copied ✓';return false">copy caption</a>{% endif %}
       <div style="margin-top:6px">

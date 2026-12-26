@@ -272,6 +272,44 @@ def recent_count(platform, name, minutes=10):
 
 # ----------------------------------------------------------------------------- making our version
 
+DEAD = -70  # dB: real silence (Twitch / YouTube muted it for copyrighted music) - not just a quiet bit
+
+
+def sound_range(loud, start, end, min_len=8):
+    """Trim muted seconds off the start and end of [start, end). Returns (start, end, muted_inside)."""
+    import numpy as np
+    loud = np.asarray(loud)
+    a, b = int(start), int(min(end, len(loud)))
+    s, e = a, b
+    while s < e and loud[s] <= DEAD:
+        s += 1
+    while e > s and loud[e - 1] <= DEAD:
+        e -= 1
+    if e - s < min_len:  # nearly all of it is muted: keep it as it was (and say so)
+        return start, end, True
+    inside = bool(np.any(_runs(loud[s:e] <= DEAD, 2)))
+    return s, e, inside
+
+
+def _runs(mask, n):
+    """True where a run of at least n True values starts."""
+    import numpy as np
+    out = np.zeros(len(mask), bool)
+    run = 0
+    for i, m in enumerate(mask):
+        run = run + 1 if m else 0
+        if run == n:
+            out[i - n + 1] = True
+    return out
+
+
+def _muted_note(cut_s, inside, log, who):
+    if cut_s:
+        log(f"  🔇 cut {cut_s}s where the sound was muted (Twitch / YouTube mutes copyrighted music)")
+    if inside:
+        log(f"  ⚠️ [{who}] part of this clip has no sound - the platform muted it (copyrighted music)")
+
+
 def make(moment, log=print):
     """Download the most-viewed clip of the moment and make our own clip of it."""
     from . import cut, detect, fetch
@@ -295,10 +333,16 @@ def make(moment, log=print):
             video = _direct(moment["direct"], log)
         length = max(1.0, float(duration(video) or moment["length"]))
         loud, _ = detect.audio_features(video)
-        peak = int(np.argmax(loud)) if len(loud) else int(length / 2)
+        a, b, inside = sound_range(loud, 0, length) if len(loud) else (0, length, False)
+        b = min(length, b) if b < len(loud) else length
+        _muted_note(int(round(a + (length - b))), inside, log, who)
+        peak = (a + int(np.argmax(loud[int(a):int(b)]))) if len(loud) and b > a else int(length / 2)
         name = re.sub(r"[^\w-]+", "_", f"{moment['streamer']}_viewerclip_{moment['best_id']}")[:80]
-        plain = cut.cut(video, 0, length, name)
-        files, extra = cut.finish(plain, peak, s, log=log)
+        plain = cut.cut(video, a, b, name)
+        files, extra = cut.finish(plain, peak - a, s, log=log)
+        if inside:
+            extra["muted_part"] = True
+        length = b - a
         clip = {**extra, "streamer": who, "title": moment["title"] or f"{moment['streamer']} clip",
                 "source": moment["url"], "files": files, "created": int(time.time()), "start": 0,
                 "end": int(round(length)), "peak": peak, "score": round(min(10.0, 3 + moment["people"] + moment["views"] / 5000), 2),
@@ -345,6 +389,9 @@ def _make_youtube(moment, s, who, log):
         peak = int(np.argmax(loud)) if len(loud) else int(length / 2)
         before, after = int(s.get("clip_before", 20)), int(s.get("clip_after", 10))
         start, end = max(0, peak - before), min(length, peak + after)
+        start, end2, inside = sound_range(loud, start, end) if len(loud) else (start, end, False)
+        end = min(end, end2) if end2 < len(loud) else end
+        _muted_note(0, inside, log, who)
         name = re.sub(r"[^\w-]+", "_", f"{moment['streamer']}_replayed_{moment['best_id']}")[:80]
         plain = cut.cut(video, start, end, name)
         files, extra = cut.finish(plain, peak - start, s, log=log)
