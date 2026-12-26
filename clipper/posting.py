@@ -498,12 +498,14 @@ def long_text(video, settings, streamers, variant=0):
             "mood": "long", "game": game}
 
 
-def post_text(clip, settings, streamers, variant=0):
+def post_text(clip, settings, streamers, variant=0, fmt=None):
+    """fmt: 'short' (9:16 video, #shorts) / 'wide' (the normal 16:9 video) / None = Short when there is one."""
     if clip.get("long"):
         return long_text(clip, settings, streamers, variant)
     plat, name, display = _who(clip, streamers)
     files = clip.get("files") or []
-    vertical_file = next((f for f in files if "vertical" in f), None)
+    has_vertical = next((f for f in files if "vertical" in f), None)
+    vertical_file = None if fmt == "wide" else has_vertical
     file = vertical_file or (files[0] if files else None)
     channel = (settings.get("channel_name") or "").strip()
     mood, game, fam = find_mood(clip), find_game(clip, settings), channel_game(settings)
@@ -554,5 +556,6 @@ def post_text(clip, settings, streamers, variant=0):
     return {"title": title, "description": description, "caption": _trim(caption, TIKTOK_MAX),
             "tags": ", ".join(tag_words)[:480], "file": file, "vertical": bool(vertical_file),
             "posted": clip.get("posted") or [], "mood": mood, "game": game,
+            "has_vertical": bool(has_vertical), "fmt": "short" if vertical_file else "wide",
             "trending": [{"phrase": p["phrase"], "match": p["phrase"] in hot} for p in trends.get(fam)[:8]],
             "options": len(title_options(clip, display, settings))}

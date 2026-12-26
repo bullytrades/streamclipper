@@ -411,6 +411,10 @@
 <div id="postModal" onclick="if(event.target===this)closePost()">
   <div class="pm">
     <h3>📤 Post this clip</h3>
+    <div class="dv-tabs" id="pmFmt">
+      <button type="button" data-fmt="short" onclick="setFmt('short')">📱 Short (vertical)</button>
+      <button type="button" data-fmt="wide" onclick="setFmt('wide')">🖥 Normal video</button>
+    </div>
     <video id="pmVideo" controls playsinline preload="metadata"></video>
     <label class="f">Title <button type="button" class="ghost" id="pmNew" onclick="newWording()" style="float:right;font-size:13px;padding:4px 10px">🎲 New title &amp; description</button></label><input id="pmTitle" maxlength="100">
     <div id="pmTrend" class="hint" style="display:none;margin-top:6px"></div>
@@ -418,7 +422,7 @@
     <label class="f">Tags (YouTube "Show more" → Tags)</label><textarea id="pmTags" style="min-height:60px"></textarea>
     <label class="f">Caption (TikTok)</label><textarea id="pmCap" style="min-height:70px"></textarea>
     <div id="pmWide" class="warn" style="display:none">
-      ⚠️ This clip is <b>wide</b>, so YouTube will post it as a normal video, <b>not a Short</b>.
+      This clip doesn't have a Short (vertical) version yet - make one in about a minute:
       <button class="big" id="pmVert" onclick="makeVertical()">📱 Make it a Short (vertical)</button>
     </div>
     <button class="big" id="pmShare" onclick="shareClip()">Share video to YouTube / TikTok…</button>
@@ -750,8 +754,35 @@ function setLen(v) {
   const cur = document.querySelector('[name=clip_before]').value + ',' + document.querySelector('[name=clip_after]').value;
   sel.value = [...sel.options].some(o => o.value === cur) ? cur : '';
 })();
-async function getWording(file, v) {
-  const r = await fetch('/clips/post?file=' + encodeURIComponent(file) + '&v=' + v); return r.ok ? r.json() : null;
+async function getWording(file, v, fmt) {
+  const r = await fetch('/clips/post?file=' + encodeURIComponent(file) + '&v=' + v + (fmt ? '&fmt=' + fmt : ''));
+  return r.ok ? r.json() : null;
+}
+function drawFmt() {
+  const want = PM.fmt, p = PM.p;
+  document.getElementById('pmFmt').style.display = p.long ? 'none' : '';
+  document.querySelectorAll('#pmFmt button').forEach(b => b.className = b.dataset.fmt === want ? 'on' : '');
+  // a Short was picked but this clip has no vertical version yet: offer to make it
+  pmWide.style.display = (want === 'short' && !p.has_vertical && !p.long) ? '' : 'none';
+}
+async function setFmt(fmt) {
+  if (!PM || PM.fmt === fmt) return;
+  PM.fmt = fmt;
+  if (fmt === 'short' && !PM.p.has_vertical) { drawFmt(); return; }  // shows the "Make it a Short" button
+  const p = await getWording(PM.file, PM.v || 0, fmt); if (!p) return;
+  PM.p = p; PM.blob = null; fillWording(p);
+  pmVideo.src = '/clips/' + encodeURIComponent(p.file); pmDl.href = pmVideo.src; pmDl.download = p.file;
+  pmNote.innerHTML = pmNoteText(p); drawFmt();
+  if (window.isSecureContext && navigator.canShare) { const f = PM.file; fetch(pmVideo.src).then(x => x.blob()).then(b => { if (PM && PM.file === f) PM.blob = b; }).catch(() => {}); }
+}
+function pmNoteText(p) {
+  const canShare = window.isSecureContext && navigator.canShare;
+  return (canShare
+      ? '<b>On your phone:</b> tap <b>Share</b>, pick <b>YouTube</b> or <b>TikTok</b>, then paste - the caption is copied for you.'
+      : '<b>On a computer:</b> download the video, copy the text, then open YouTube or TikTok upload.')
+    + (p.long ? '<br>🎬 Long video: upload it on YouTube as a normal video (not a Short). The chapters in the description show up on the timeline.'
+       : p.fmt === 'wide' ? '<br>🖥 Normal video: upload it on YouTube as a regular video (16:9) - not as a Short.'
+       : '<br>📱 Short: 9:16, for YouTube Shorts and TikTok.');
 }
 function fillWording(p) { pmTitle.value = p.title; pmDesc.value = p.description; pmCap.value = p.caption; pmTags.value = p.tags || ''; drawTrend(p.trending || []); }
 function drawTrend(list) {
@@ -778,20 +809,16 @@ function drawTrend(list) {
 }
 async function newWording() {
   if (!PM) return; PM.v = (PM.v || 0) + 1;
-  const p = await getWording(PM.file, PM.v); if (p) { fillWording(p); toast('New title & description ✓'); }
+  const p = await getWording(PM.file, PM.v, PM.p.fmt); if (p) { PM.p = p; fillWording(p); toast('New title & description ✓'); }
 }
 async function openPost(file) {
   const p = await getWording(file, 0); if (!p) return;
-  PM = {file, p, blob: null, v: 0}; fillWording(p);
+  PM = {file, p, blob: null, v: 0, fmt: p.fmt}; fillWording(p);
   pmVideo.src = '/clips/' + encodeURIComponent(p.file); pmDl.href = pmVideo.src; pmDl.download = p.file;
   const canShare = window.isSecureContext && navigator.canShare;
   pmShare.style.display = canShare ? '' : 'none';
-  pmNote.innerHTML = (canShare
-      ? '<b>On your phone:</b> tap <b>Share</b>, pick <b>YouTube</b> or <b>TikTok</b>, then paste - the caption is copied for you.'
-      : '<b>On a computer:</b> download the video, copy the text, then open YouTube or TikTok upload.')
-    + (p.long ? '<br>🎬 Long video: upload it on YouTube as a normal video (not a Short). The chapters in the description show up on the timeline.'
-       : p.vertical ? '' : '<br>Tip: turn on <b>Also make vertical (TikTok)</b> in Settings so new clips are Shorts straight away.');
-  pmWide.style.display = (!p.vertical && !p.long) ? '' : 'none';
+  pmNote.innerHTML = pmNoteText(p);
+  drawFmt();
   pmVert.disabled = false; pmVert.textContent = '📱 Make it a Short (vertical)';
   document.getElementById('postModal').classList.add('open');
   // fetch the video now, so tapping Share opens the share sheet straight away
@@ -805,7 +832,7 @@ async function makeVertical() {
     await new Promise(r => setTimeout(r, 3000));
     if (!PM || PM.file !== file) return;
     const p = await getWording(file, PM.v || 0);
-    if (p && p.vertical) { await openPost(file); toast('Vertical version ready ✓'); return; }
+    if (p && p.has_vertical) { await openPost(file); toast('Vertical version ready ✓'); return; }
   }
   pmVert.textContent = 'Still working - check Activity, then open 📤 Post again';
 }
