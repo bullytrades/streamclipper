@@ -64,7 +64,7 @@ def _to_export(db):
     for c in db["clips"]:
         if c.get("team_from") or c.get("shared") or not c.get("files"):
             continue
-        if not c.get("send_now") and (c.get("long") or c.get("created", 0) < since):  # (a clip sent in chat always goes)
+        if c.get("long") or c.get("created", 0) < since:
             continue
         files = [f for f in c["files"] if (CLIPS_DIR / f).exists()]
         if files:
@@ -252,58 +252,6 @@ def forget(clip, settings):
             (team / "clips" / f).unlink(missing_ok=True)
     except OSError:
         pass
-
-
-# ----------------------------------------------------------------------------- chat
-
-def _chat_dir(settings):
-    team = root(settings)
-    if team is None:
-        return None
-    d = team / "chat"
-    d.mkdir(parents=True, exist_ok=True)
-    return d
-
-
-def send(settings, me, text="", clip_uid=None):
-    """Drop a message in the team folder (one small file per message: two PCs never write the same file)."""
-    import uuid
-    d = _chat_dir(settings)
-    if d is None:
-        raise ValueError("Set up the team folder first (Settings → 👥 Team)")
-    msg = {"id": uuid.uuid4().hex[:12], "from": _safe(me), "text": (text or "").strip()[:1000],
-           "clip": clip_uid, "t": time.time()}
-    _write_json(d / f"{int(msg['t'] * 1000)}_{msg['from']}_{msg['id']}.json", msg)
-    return msg
-
-
-def messages(settings, limit=200):
-    d = _chat_dir(settings)
-    if d is None:
-        return []
-    files = sorted((f for f in d.glob("*.json") if not f.name.startswith(".")), key=lambda f: f.name)[-limit:]
-    out = []
-    for f in files:
-        m = _read_json(f)
-        if m and m.get("id"):
-            out.append(m)
-    return sorted(out, key=lambda m: m.get("t", 0))
-
-
-def unread(settings, me, read_t):
-    d = _chat_dir(settings) if root(settings) and root(settings).parent.exists() else None
-    if d is None:
-        return 0
-    me = _safe(me)
-    n = 0
-    for f in d.glob("*.json"):
-        try:
-            t, who = f.name.split("_", 2)[:2]
-            if who != me and int(t) / 1000 > read_t:
-                n += 1
-        except ValueError:
-            continue
-    return n
 
 
 def status():

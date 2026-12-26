@@ -30,6 +30,8 @@ DEFAULT_SETTINGS = {
     "vertical_style": "auto",
     "bleep": "slurs",
     "team_folder": "",  # a OneDrive / Google Drive folder shared with your partner (shared clip list)
+    "team_password": "",  # the StreamClipper website's password - the team chat goes through the website
+    "team_site": "",      # blank = the usual StreamClipper website
     "my_name": "",      # shown as "posted by …" and on clips your partner gets from you  # off / slurs / all (slurs + strong swears) - needs Auto captions  # TikTok layout: auto (zoom for IRL, fit for games) / fit / zoom / fill  # how picky the "is this boring?" check is: -1.5 relaxed, 0 normal, 1.5 picky      # skip Just Chatting / talking-to-camera parts
     "main_game": "",            # the channel's game (Roblox, GTA...) for titles & tags; empty = guess from hashtags
     "hashtags": "#roblox #funny #gaming #clips #shorts",
@@ -38,7 +40,8 @@ DEFAULT_SETTINGS = {
 }
 
 # Settings that belong to this computer, not to a channel: loadouts never change these.
-MACHINE_KEYS = {"start_with_windows", "live_check_minutes", "chat_weight", "team_folder", "my_name"}
+MACHINE_KEYS = {"start_with_windows", "live_check_minutes", "chat_weight", "team_folder", "my_name",
+                "team_password", "team_site"}
 
 _lock = threading.RLock()
 

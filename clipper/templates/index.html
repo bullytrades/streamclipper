@@ -303,8 +303,10 @@
       {% if not hosted %}
       <div class="hint" style="margin-top:12px"><b>👥 Team (share clips with your partner)</b> - same for every loadout</div>
       <label>Your name <input type="text" name="my_name" value="{{ db.settings.my_name }}" placeholder="e.g. Bully" maxlength="40" style="width:150px"></label>
-      <label>Team folder <input type="text" name="team_folder" value="{{ db.settings.team_folder }}" placeholder="C:\Users\you\OneDrive\Team" style="width:150px"></label>
-      <div class="hint" id="teamStatus">{% if db.settings.team_folder %}Connecting…{% else %}Paste the path of a OneDrive / Google Drive folder you both share - clips, 👍👎 and "posted" then sync between your PCs.{% endif %}</div>
+      <label>Website password <input type="password" name="team_password" value="" placeholder="{{ 'saved ✓' if db.settings.team_password else 'same as the website' }}" maxlength="200" style="width:150px" autocomplete="off"></label>
+      <div class="hint">For the 💬 chat: the password you use to open the StreamClipper website. Both of you type it once here.</div>
+      <label>Team folder <small>(optional)</small> <input type="text" name="team_folder" value="{{ db.settings.team_folder }}" placeholder="C:\Users\you\OneDrive\Team" style="width:150px"></label>
+      <div class="hint" id="teamStatus">{% if db.settings.team_folder %}Connecting…{% else %}Optional extra: a OneDrive / Google Drive folder you both share - then ALL clips, 👍👎 and "posted" sync too. Not needed for the chat.{% endif %}</div>
       {% endif %}
       <label>Save as loadout <input type="text" name="loadout_name" value="{{ db.loadout }}" maxlength="40" style="width:150px"></label>
       <div class="hint">Keep the name to update <b>{{ db.loadout }}</b> · type a new name (e.g. LS Highlights) to save these settings as a new loadout.</div>
@@ -633,7 +635,7 @@ function closeChat() { CHAT.open = false; document.getElementById('chat').classL
 async function openChat(file) {
   CHAT.open = true; document.getElementById('chat').classList.add('open');
   CHAT.attach = file || null; drawAttach();
-  await loadChat(true); clearInterval(CHAT.timer); CHAT.timer = setInterval(() => loadChat(false), 4000);
+  await loadChat(true); clearInterval(CHAT.timer); CHAT.timer = setInterval(() => loadChat(false), 2500);
   document.getElementById('chatText').focus();
 }
 function drawAttach() {
@@ -651,20 +653,25 @@ async function loadChat(scroll) {
   let j; try { j = await (await fetch('/chat')).json(); } catch (e) { return; }
   const box = document.getElementById('chatMsgs');
   if (!j.ready) {
-    box.innerHTML = '<div class="hint" style="padding:10px">To chat and send clips, both of you set up the <b>team folder</b> first: '
-      + 'Settings → 👥 Team → <b>Your name</b> + <b>Team folder</b> (a OneDrive / Google Drive folder you share), then Save.'
-      + (j.error ? '<br>⚠ ' + j.error : '') + '</div>';
+    box.innerHTML = '<div class="hint" style="padding:10px">One-time setup (both of you): close this, go to '
+      + '<b>Settings → 👥 Team</b>, type <b>Your name</b> and the <b>Website password</b> (the one you use to open the StreamClipper website), then press <b>Save settings</b>.</div>';
     return;
   }
-  const key = JSON.stringify(j.messages.map(m => [m.id, m.clip_file, (m.clip_posted || []).length]));
+  const key = JSON.stringify([j.error, j.messages.map(m => [m.id, m.clip_file, m.status, (m.clip_posted || []).length])]);
   if (key !== CHAT.last) {
     CHAT.last = key;
     const atBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 80;
     box.innerHTML = '';
-    if (!j.messages.length) box.innerHTML = '<div class="hint" style="padding:10px">No messages yet. Press <b>📨 Send</b> on a clip to send it to your partner, or type below.</div>';
+    if (j.online === false && j.error) { const w = document.createElement('div'); w.className = 'hint'; w.style.cssText = 'padding:8px;color:#ffb020';
+      w.textContent = '⚠ ' + j.error + ' (the website can take a minute to wake up)'; box.appendChild(w); }
+    if (!j.messages.length) box.innerHTML += '<div class="hint" style="padding:10px">No messages yet. Press <b>📨 Send</b> on a clip to send it to your partner, or type below.</div>';
     j.messages.forEach(m => {
-      const b = document.createElement('div'); b.className = 'bub' + (m.from === j.me ? ' me' : '');
-      const who = document.createElement('div'); who.className = 'who'; who.textContent = (m.from === j.me ? 'You' : m.from) + ' · ' + tShort(m.t); b.appendChild(who);
+      const b = document.createElement('div'); b.className = 'bub' + (m.me ? ' me' : '');
+      const who = document.createElement('div'); who.className = 'who';
+      who.textContent = (m.me ? 'You' : m.from) + ' · ' + tShort(m.t) + (m.status === 'sending' ? ' · sending…' : m.status === 'sent' ? ' · ✓ sent' : '');
+      b.appendChild(who);
+      if (m.status === 'failed') { const f = document.createElement('button'); f.type = 'button'; f.textContent = '⚠ not sent - tap to try again';
+        f.onclick = () => fetch('/chat/retry', {method: 'POST', body: new URLSearchParams({id: m.id})}).then(() => loadChat(false)); b.appendChild(f); }
       if (m.clip) {
         if (m.clip_file) {
           const v = document.createElement('video'); v.controls = true; v.playsInline = true; v.preload = 'metadata';
@@ -674,7 +681,7 @@ async function loadChat(scroll) {
           post.onclick = () => { closeChat(); openPost(m.clip_file); }; b.appendChild(post);
           if ((m.clip_posted || []).length) { const pd = document.createElement('span'); pd.style.fontSize = '12px'; pd.textContent = ' ✓ posted'; b.appendChild(pd); }
         } else {
-          const w = document.createElement('div'); w.className = 'ct'; w.textContent = '⏳ clip on its way… (the cloud folder is still syncing it)'; b.appendChild(w);
+          const w = document.createElement('div'); w.className = 'ct'; w.textContent = '(this clip was deleted)'; b.appendChild(w);
         }
       }
       if (m.text) { const t = document.createElement('div'); t.textContent = m.text; b.appendChild(t); }

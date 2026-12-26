@@ -1,6 +1,7 @@
 """Web dashboard: add streamers, start scans/clips, watch & download clips."""
 import hashlib
 import hmac
+import json
 import os
 import re
 import sys
@@ -8,7 +9,7 @@ import time
 import threading
 from collections import deque
 
-from flask import (Flask, jsonify, redirect, render_template, request, send_from_directory, session,
+from flask import (Flask, jsonify, send_file, redirect, render_template, request, send_from_directory, session,
                    url_for)
 
 from . import fetch, learn, longvideo, pipeline, posting, profiles, store
@@ -25,7 +26,7 @@ app.secret_key = os.environ.get("SECRET_KEY") or hashlib.sha256(
     ("streamclipper:" + PASSWORD).encode()).hexdigest()
 app.config.update(SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SAMESITE="Lax",
                   PERMANENT_SESSION_LIFETIME=60 * 60 * 24 * 90)
-OPEN_PATHS = ("/login", "/static/", "/manifest.webmanifest", "/healthz")
+OPEN_PATHS = ("/login", "/static/", "/manifest.webmanifest", "/healthz", "/relay/")  # /relay/ checks its own password
 
 
 @app.before_request
@@ -168,62 +169,98 @@ def discover_add():
 
 @app.get("/chat")
 def chat_list():
-    """Messages + clips sent between the team's PCs (through the team folder)."""
-    from . import team
+    """The team chat: my history + anything new from the website's mailbox."""
+    from . import chat
     db = store.load()
     s = db["settings"]
-    if not team.root(s):
-        return jsonify(ready=False, me=my_name(db), messages=[])
-    try:
-        msgs = team.messages(s)
-    except OSError as e:
-        return jsonify(ready=False, me=my_name(db), messages=[], error=str(e)[:200])
-    if time.time() - team.status().get("t", 0) > 10:  # pick up the newest clips while the chat is open
-        threading.Thread(target=_safe_sync, daemon=True).start()
-    by_uid = {c.get("uid"): c for c in db["clips"]}
-    titles = _post_titles([c for c in by_uid.values() if c], db) if msgs else {}
-    for m in msgs:
-        c = by_uid.get(m.get("clip")) if m.get("clip") else None
-        if m.get("clip"):
-            m["clip_file"] = c["files"][0] if c else None  # None: still on its way through the cloud folder
-            m["clip_title"] = titles.get(c["files"][0], c.get("title", "")) if c else ""
-            m["clip_vertical"] = bool(c) and any("vertical" in f for f in c["files"])
+    if not chat.ready(s):
+        return jsonify(ready=False, messages=[])
+    if time.time() - chat.STATE["t"] > 2:
+        threading.Thread(target=chat.poll, kwargs={"log": _log}, daemon=True).start()
+    by_uid = {c.get("uid"): c for c in db["clips"] if c.get("uid")}
+    msgs = []
+    for m in db.get("chat", [])[-300:]:
+        m = dict(m)
+        c = by_uid.get(m.get("clip_uid")) if m.get("clip_uid") else None
+        if m.get("clip_uid"):
+            m["clip"] = True
+            m["clip_file"] = c["files"][0] if c and c.get("files") else None
+            m["clip_title"] = (c or {}).get("title", "")
             m["clip_posted"] = (c or {}).get("posted") or []
-    return jsonify(ready=True, me=team._safe(my_name(db)), messages=msgs, read_t=db.get("chat_read", 0))
+        msgs.append(m)
+    if msgs:
+        titles = _post_titles([by_uid[m["clip_uid"]] for m in msgs if m.get("clip_file")], db)
+        for m in msgs:
+            if m.get("clip_file"):
+                m["clip_title"] = titles.get(m["clip_file"], m["clip_title"])
+    return jsonify(ready=True, messages=msgs, online=chat.STATE["ok"], error=chat.STATE["error"])
 
 
 @app.post("/chat/send")
 def chat_send():
-    from . import team
+    from . import chat
     text, target = request.form.get("text", ""), request.form.get("file", "")
-    uid = None
-    with store._lock:
-        db = store.load()
-        if target:
-            clip = next((c for c in db["clips"] if target in (c.get("files") or [])), None)
-            if not clip:
-                return jsonify(ok=False, error="That clip is gone"), 404
-            uid = clip["uid"]
-            if not clip.get("team_from"):  # make sure it goes to the team folder, even if it's old
-                clip["send_now"] = True
-            store.save(db)
-    if not text.strip() and not uid:
+    if not text.strip() and not target:
         return jsonify(ok=False, error="Type a message"), 400
     try:
-        msg = team.send(db["settings"], my_name(db), text, uid)
-    except (ValueError, OSError) as e:
-        return jsonify(ok=False, error=str(e)[:200]), 400
-    if uid:  # share it right now instead of waiting for the next sync
-        threading.Thread(target=lambda: _safe_sync(), daemon=True).start()
+        msg = chat.send(text, target or None, _log)
+    except ValueError as e:
+        return jsonify(ok=False, error=str(e)), 400
     return jsonify(ok=True, message=msg)
 
 
-def _safe_sync():
-    from . import team
+@app.post("/chat/retry")
+def chat_retry():
+    from . import chat
+    return jsonify(ok=chat.retry(request.form.get("id", ""), _log))
+
+
+# ---- the mailbox on the website, used by the PC apps' team chat (needs the website password) ----
+def _relay_ok():
+    from . import relay
+    return relay.allowed(PASSWORD, request.headers.get("X-Team-Password", ""))
+
+
+@app.post("/relay/send")
+def relay_send():
+    from . import relay
+    if not _relay_ok():
+        return jsonify(ok=False, error="wrong password"), 401
     try:
-        team.sync_once(_log)
-    except Exception as e:  # noqa: BLE001
-        _log(f"👥 team sync problem: {str(e)[:200]}")
+        clip = json.loads(request.form.get("clip") or "null")
+    except ValueError:
+        clip = None
+    msg = relay.put(request.form.get("from", ""), request.form.get("text", ""), clip,
+                    [(f.filename, f) for f in request.files.getlist("video") if f.filename], request.form.get("id"))
+    return jsonify(ok=True, id=msg["id"])
+
+
+@app.get("/relay/inbox")
+def relay_inbox():
+    from . import relay
+    if not _relay_ok():
+        return jsonify(ok=False, error="wrong password"), 401
+    return jsonify(ok=True, messages=relay.inbox(request.args.get("me", "")))
+
+
+@app.get("/relay/file/<mid>/<name>")
+def relay_file(mid, name):
+    from . import relay
+    if not _relay_ok():
+        return jsonify(ok=False, error="wrong password"), 401
+    p = relay.file_path(mid, name)
+    if not p:
+        return jsonify(ok=False, error="already picked up"), 404
+    return send_file(p, mimetype="video/mp4")
+
+
+@app.post("/relay/ack")
+def relay_ack():
+    from . import relay
+    if not _relay_ok():
+        return jsonify(ok=False, error="wrong password"), 401
+    relay.ack(request.form.get("me", ""), request.form.get("id", ""))
+    return jsonify(ok=True)
 
 
 @app.post("/chat/read")
@@ -324,6 +361,8 @@ def settings():
             db["settings"][k] = k in request.form
         elif k in ("watermark", "main_game", "my_name") and k in request.form:
             db["settings"][k] = request.form[k].strip()[:40]
+        elif k == "team_password" and request.form.get(k, "").strip():  # blank = keep the saved one
+            db["settings"][k] = request.form[k].strip()[:200]
         elif k == "team_folder" and k in request.form:
             db["settings"][k] = request.form[k].strip().strip('"')[:300]
         elif k in request.form and request.form[k] != "":
@@ -766,10 +805,8 @@ def live_toggle():
 def status():
     from . import team
     db = store.load()
-    try:
-        unread = team.unread(db["settings"], my_name(db), db.get("chat_read", 0))
-    except OSError:
-        unread = 0
+    from . import chat
+    unread = chat.unread(db)
     return jsonify(running=JOB["running"], log=list(LOG)[-40:],
                    live_running=live.running, live=live.status(),
                    clips=len(db["clips"]), team=team.status(), unread=unread)
@@ -843,6 +880,9 @@ def _cleanup_loop():
 threading.Thread(target=_cleanup_loop, daemon=True).start()
 from . import trends as _trends
 threading.Thread(target=_trends.loop, kwargs={"log": _log}, daemon=True).start()  # what's hot this week
+if not HOSTED:  # team chat: pick up messages from the website's mailbox
+    from . import chat as _chat
+    threading.Thread(target=_chat.loop, kwargs={"log": _log}, daemon=True).start()
 if not HOSTED:  # shared clip list with a partner, through a OneDrive / Google Drive folder
     from . import team as _team
     threading.Thread(target=_team.loop, kwargs={"log": _log}, daemon=True).start()

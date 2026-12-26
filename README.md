@@ -93,12 +93,17 @@ Set the loadout's **Game** to `IRL` (a channel name with "IRL" or "Streets" in i
 - Titles, captions and hashtags are written for IRL (#irl, #irlclips…, no game words).
 
 ## Team chat - send clips to your partner
-Once the team folder is set up (below), press **📨 Send** on any clip, type a note, and press Send. It shows up in your partner's **💬** chat (bottom-right, with a red number for new messages) like a text message: they can watch the clip right there and tap **📤 Post**. You can also just type messages. Everything goes through the shared OneDrive / Google Drive folder, so a new clip can take a minute to arrive while the folder syncs.
+Nothing extra to set up: the chat goes through your StreamClipper website (the Render one), like a mailbox.
+1. On each PC: **Settings → 👥 Team** → type **Your name** and the **Website password** (the one you open the website with) → **Save settings**.
+2. Press **📨 Send** on a clip, add a note, press Send.
+3. Your partner gets a red number on the **💬** button (bottom-right). He watches the clip in the chat and taps **📤 Post**. The clip is also added to his clip list.
+
+The website only keeps a message until the other PC picks it up (then deletes the video). If the website was asleep, the first message can take about a minute.
 
 ## Trending now
 Every few hours StreamClipper looks at this week's most-watched YouTube videos for each loadout's topic (Roblox, GTA 6, IRL) and finds the names everyone is using (e.g. a new Roblox game). When a clip is really about one (it's in the stream title or what was said), the title gets "| Grow a Garden" and the tags get #growagarden. The 📤 Post window shows them as **🔥 Trending now** chips - ✓ green = this clip is about it; tap one to add it.
 
-## Team: shared clip list with your partner
+## Team folder (optional): sync ALL clips with your partner
 Both PCs use one folder that OneDrive / Google Drive / Dropbox keeps in sync. In **Settings → 👥 Team** type **Your name** and paste the **Team folder** path (the same shared folder on both PCs), then Save. Every ~45 seconds:
 - clips made on one PC show up on the other (marked **👤 from …**); recent clips (last 3 days) are shared when you first turn it on
 - 👍/👎, **posted where & by whom** ("✓ YouTube · Bully") and deletes sync both ways; trimmed clips are re-shared
