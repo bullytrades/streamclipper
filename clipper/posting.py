@@ -498,10 +498,22 @@ def long_text(video, settings, streamers, variant=0):
             "mood": "long", "game": game}
 
 
+SHORT_MAX = 180  # YouTube Shorts can be up to 3 minutes
+
+
+def short_ok(clip):
+    """A long video short enough to also post as a Short."""
+    return (clip.get("end", 0) or 0) - (clip.get("start", 0) or 0) <= SHORT_MAX
+
+
 def post_text(clip, settings, streamers, variant=0, fmt=None):
     """fmt: 'short' (9:16 video, #shorts) / 'wide' (the normal 16:9 video) / None = Short when there is one."""
     if clip.get("long"):
-        return long_text(clip, settings, streamers, variant)
+        has_v = any("vertical" in f for f in clip.get("files") or [])
+        if not (fmt == "short" and short_ok(clip) and has_v):  # the normal long video, with chapters
+            out = long_text(clip, settings, streamers, variant)
+            out.update(has_vertical=has_v, fmt="wide", short_ok=short_ok(clip))
+            return out
     plat, name, display = _who(clip, streamers)
     files = clip.get("files") or []
     has_vertical = next((f for f in files if "vertical" in f), None)
@@ -557,5 +569,6 @@ def post_text(clip, settings, streamers, variant=0, fmt=None):
             "tags": ", ".join(tag_words)[:480], "file": file, "vertical": bool(vertical_file),
             "posted": clip.get("posted") or [], "mood": mood, "game": game,
             "has_vertical": bool(has_vertical), "fmt": "short" if vertical_file else "wide",
+            "short_ok": True, "long": bool(clip.get("long")),
             "trending": [{"phrase": p["phrase"], "match": p["phrase"] in hot} for p in trends.get(fam)[:8]],
             "options": len(title_options(clip, display, settings))}

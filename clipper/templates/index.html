@@ -760,10 +760,10 @@ async function getWording(file, v, fmt) {
 }
 function drawFmt() {
   const want = PM.fmt, p = PM.p;
-  document.getElementById('pmFmt').style.display = p.long ? 'none' : '';
+  document.getElementById('pmFmt').style.display = (p.long && !p.short_ok) ? 'none' : '';
   document.querySelectorAll('#pmFmt button').forEach(b => b.className = b.dataset.fmt === want ? 'on' : '');
   // a Short was picked but this clip has no vertical version yet: offer to make it
-  pmWide.style.display = (want === 'short' && !p.has_vertical && !p.long) ? '' : 'none';
+  pmWide.style.display = (want === 'short' && !p.has_vertical && p.short_ok !== false) ? '' : 'none';
 }
 async function setFmt(fmt) {
   if (!PM || PM.fmt === fmt) return;
@@ -780,7 +780,8 @@ function pmNoteText(p) {
   return (canShare
       ? '<b>On your phone:</b> tap <b>Share</b>, pick <b>YouTube</b> or <b>TikTok</b>, then paste - the caption is copied for you.'
       : '<b>On a computer:</b> download the video, copy the text, then open YouTube or TikTok upload.')
-    + (p.long ? '<br>🎬 Long video: upload it on YouTube as a normal video (not a Short). The chapters in the description show up on the timeline.'
+    + (p.long && p.fmt === 'wide' ? '<br>🎬 Long video: upload it on YouTube as a normal video. The chapters in the description show up on the timeline.'
+         + (p.short_ok ? ' It\'s 3 minutes or less, so it can be a Short too - tap 📱 Short.' : '')
        : p.fmt === 'wide' ? '<br>🖥 Normal video: upload it on YouTube as a regular video (16:9) - not as a Short.'
        : '<br>📱 Short: 9:16, for YouTube Shorts and TikTok.');
 }
@@ -832,7 +833,7 @@ async function makeVertical() {
     await new Promise(r => setTimeout(r, 3000));
     if (!PM || PM.file !== file) return;
     const p = await getWording(file, PM.v || 0);
-    if (p && p.has_vertical) { await openPost(file); toast('Vertical version ready ✓'); return; }
+    if (p && p.has_vertical) { await openPost(file); await setFmt('short'); toast('Vertical version ready ✓'); return; }
   }
   pmVert.textContent = 'Still working - check Activity, then open 📤 Post again';
 }

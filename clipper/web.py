@@ -372,9 +372,10 @@ def make_vertical():
     """Make the 9:16 (Shorts / TikTok) version of an existing clip in the background."""
     target = request.form.get("file", "")
     db = store.load()
-    clip = next((c for c in db["clips"] if target in c["files"] and not c.get("long")), None)
+    clip = next((c for c in db["clips"] if target in c["files"]
+                 and (not c.get("long") or posting.short_ok(c))), None)  # long videos up to 3 min too
     if not clip:
-        return jsonify(ok=False, error="Clip not found"), 404
+        return jsonify(ok=False, error="Clip not found (long videos over 3 minutes can't be Shorts)"), 404
     if any("vertical" in f for f in clip["files"]):
         return jsonify(ok=True, done=True)
     plain = clip["files"][0]
@@ -391,7 +392,9 @@ def make_vertical():
             layer = write_watermark(mark, CLIPS_DIR / f".{src.stem}_vw.ass", 1080, 1920, True) \
                 if mark and not clip.get("watermarked") else None
             try:
-                out = _render(src, src.with_name(f"{src.stem}_vertical.mp4"), vertical=True, ass=layer)
+                from .cut import vertical_style
+                out = _render(src, src.with_name(f"{src.stem}_vertical.mp4"), vertical=True, ass=layer,
+                              style=vertical_style(db["settings"]), log=_log)
             finally:
                 if layer:
                     layer.unlink(missing_ok=True)
