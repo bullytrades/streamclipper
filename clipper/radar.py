@@ -44,6 +44,7 @@ def check_once(log=print):
     from . import discover, viewerclips
     from .live import manager
     from .posting import channel_game
+    from .presence import notify, window_open
     db = store.load()
     s = db["settings"]
     if not s.get("radar", True):
@@ -81,6 +82,9 @@ def check_once(log=print):
                      "why": why, "viewers": r["viewers"], "title": r.get("title", ""), "recording": ""}
             if key in mine:
                 alert["recording"] = "already in your list" + (" - recording" if manager.running else "")
+            elif not window_open():  # window closed: just tell them, don't record anything
+                notify(f"🚨 Something big on {alert['display']}", f"{why} - open StreamClipper to record it")
+                alert["recording"] = "not recording - StreamClipper's window was closed"
             elif s.get("radar_record", True):
                 res = manager.boost(platform, r["name"], float(s.get("radar_minutes", 20)), log=log,
                                     limit=int(s.get("radar_max", 1)))

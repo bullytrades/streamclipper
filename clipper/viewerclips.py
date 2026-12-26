@@ -19,6 +19,22 @@ CACHE_SECONDS = 600
 SAME_MOMENT = 75     # clips whose moments are this close (seconds) show the same thing
 _cache, _lock = {}, threading.Lock()
 MAKING = {}          # moment key -> "making" / "done" / "failed: …"
+STATE = {"t": 0, "error": ""}  # last background refresh
+
+# what counts as worth showing (weak moments are left out so the list is all bangers)
+MIN_VIEWS = {"twitch": 300, "kick": 150, "youtube": 5000}
+VIRAL_PER_HOUR = {"twitch": 1500, "kick": 600, "youtube": 20000}  # "🚀 going viral"
+
+
+def viral_score(views, created, people=1, replay=None):
+    """Views per hour (fresh clips that blow up beat old ones), boosted when many people clipped it."""
+    age_h = max(1.0, (time.time() - created) / 3600) if created else 24.0
+    score = views / age_h ** 0.75
+    if people and people > 1:
+        score *= 1 + 0.6 * (people - 1)
+    if replay is not None:
+        score *= replay
+    return score, views / age_h
 
 
 def _ts(s):
@@ -36,7 +52,7 @@ def twitch_clips(login, period="LAST_DAY", n=50, sort="VIEWS_DESC"):
               "curator { login } video { id }")
     tries = [f'criteria: {{period: {period}, sort: {sort}}}', f'criteria: {{filter: {period}}}']
     last = None
-    for crit in tries:
+    for crit in tries + [t.replace(period, "LAST_WEEK") for t in tries if period == "LAST_DAY"]:
         q = '{ user(login: %s) { clips(first: %d, %s) { edges { node { %s } } } } }' % (json.dumps(login), n, crit, fields)
         try:
             data = _post_json("https://gql.twitch.tv/gql", {"query": q}, {"Client-ID": TWITCH_CLIENT_ID})
@@ -58,7 +74,11 @@ def twitch_clips(login, period="LAST_DAY", n=50, sort="VIEWS_DESC"):
                         "offset": c.get("videoOffsetSeconds"), "vod": (c.get("video") or {}).get("id"),
                         "thumb": c.get("thumbnailURL") or "", "by": (c.get("curator") or {}).get("login") or "",
                         "url": f"https://clips.twitch.tv/{c['slug']}"})
+        if not out and "LAST_DAY" in crit:
+            continue  # a quiet day: look at this week instead
         return out
+    if last is None:
+        return []
     raise last or RuntimeError("Twitch didn't answer")
 
 
@@ -170,7 +190,9 @@ def youtube_moments(name, videos=3):
             created = float(info.get("release_timestamp") or info.get("timestamp") or 0)
             for a, b, val in heat_peaks(info.get("heatmap"), info.get("duration") or 0):
                 vid = info.get("id") or v["id"]
-                out.append({"key": f"youtube:{name}:{vid}@{int(a)}", "platform": "youtube", "streamer": name,
+                viral, per_hour = viral_score(views, created, 1, val)
+                out.append({"viral": viral, "per_hour": round(per_hour),
+                            "key": f"youtube:{name}:{vid}@{int(a)}", "platform": "youtube", "streamer": name,
                             "title": info.get("title") or v["title"], "views": views, "people": 0, "replay": round(val, 2),
                             "at": _hms(a), "created": created, "thumb": info.get("thumbnail") or "",
                             "url": f"https://www.youtube.com/watch?v={vid}&t={int(a)}s", "video_url": f"https://www.youtube.com/watch?v={vid}",
@@ -210,7 +232,10 @@ def moments(clips, max_age_hours=8 * 24):
         best = max(g["clips"], key=lambda c: c["views"])
         views = sum(c["views"] for c in g["clips"])
         people = len({c["by"] or c["id"] for c in g["clips"]})
-        out.append({"key": f"{best['platform']}:{best['streamer']}:{best['id']}", "platform": best["platform"],
+        created = max(c["created"] for c in g["clips"])
+        viral, per_hour = viral_score(views, created, people)
+        out.append({"viral": viral, "per_hour": round(per_hour),
+                    "key": f"{best['platform']}:{best['streamer']}:{best['id']}", "platform": best["platform"],
                     "streamer": best["streamer"], "title": best["title"], "views": views, "people": people,
                     "created": max(c["created"] for c in g["clips"]), "thumb": best["thumb"], "url": best["url"],
                     "length": best["length"], "direct": best.get("direct", ""), "best_id": best["id"],
@@ -252,10 +277,28 @@ def hot(streamers, refresh=False, log=print):
                 _cache[key] = (time.time(), ms)
             found += ms
     made = {c.get("viewer_clip") for c in store.load()["clips"] if c.get("viewer_clip")}
+    good = []
     for m in found:
+        p = m["platform"]
+        if m["views"] < MIN_VIEWS.get(p, 0) and m.get("people", 0) < 3:
+            continue  # not enough people cared
+        if p == "youtube" and m.get("replay", 1) < 0.45:
+            continue
         m["made"] = any(i in made for i in m["ids"]) or m["key"] in made
         m["state"] = MAKING.get(m["key"], "done" if m["made"] else "")
-    return {"moments": sorted(found, key=lambda m: -m["heat"]), "errors": errors}
+        m["going_viral"] = m.get("per_hour", 0) >= VIRAL_PER_HOUR.get(p, 10 ** 9)
+        good.append(m)
+    # best first per platform, then take turns so "All" shows every platform; ones you made go last
+    by_p = {}
+    for m in sorted(good, key=lambda m: -m.get("viral", m["heat"])):
+        by_p.setdefault(m["platform"], []).append(m)
+    mixed, lists = [], list(by_p.values())
+    while any(lists):
+        for lst in lists:
+            if lst:
+                mixed.append(lst.pop(0))
+    mixed.sort(key=lambda m: m["made"])  # (stable: keeps the order otherwise)
+    return {"moments": mixed, "errors": errors}
 
 
 def recent_count(platform, name, minutes=10):

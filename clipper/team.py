@@ -260,7 +260,11 @@ def status():
 
 
 def loop(log=print):
+    from .presence import window_open
     while True:
+        if not window_open():  # PC rule: nothing runs while the StreamClipper window is closed
+            time.sleep(SYNC_SECONDS)
+            continue
         try:
             sync_once(log)
         except Exception as e:  # noqa: BLE001 - try again next round

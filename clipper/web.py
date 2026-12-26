@@ -31,6 +31,9 @@ OPEN_PATHS = ("/login", "/static/", "/manifest.webmanifest", "/healthz", "/relay
 
 @app.before_request
 def require_login():
+    if not HOSTED and not request.path.startswith(("/relay/", "/healthz")):
+        from . import presence
+        presence.seen()  # the window is open
     if HOSTED and not PASSWORD and request.path != "/healthz":
         return ("StreamClipper is locked: set the APP_PASSWORD setting on your host "
                 "(Render → your service → Environment), then reload this page."), 503
@@ -219,7 +222,7 @@ def _viewer_sources(db):
         out += [(p, n) for n in (discover.FAMOUS.get(fam) or {}).get(p, [])]
     try:  # plus the biggest live streamers for this loadout (cached lists - no extra wait)
         data = discover.popular(fam, english=True)
-        for p, n in (("twitch", 8), ("kick", 8), ("youtube", 5)):
+        for p, n in (("twitch", 12), ("kick", 12), ("youtube", 6)):
             out += [(p, r["name"]) for r in (data.get(p) or {}).get("live", [])[:n]]
     except Exception:  # noqa: BLE001
         pass
@@ -240,7 +243,8 @@ def viewerclips_data():
     only = request.args.get("streamer", "")
     sources = [tuple(only.split("/", 1))] if "/" in only else _viewer_sources(db)
     res = viewerclips.hot(sources, refresh=request.args.get("refresh") == "1", log=_log)
-    return jsonify(moments=res["moments"][:40], errors=res["errors"], checked=len(sources))
+    from .viewerclips import STATE
+    return jsonify(moments=res["moments"][:60], errors=res["errors"], checked=len(sources), updated=STATE["t"])
 
 
 @app.post("/viewerclips/make")
@@ -974,8 +978,40 @@ if not HOSTED:  # shared clip list with a partner, through a OneDrive / Google D
     threading.Thread(target=_team.loop, kwargs={"log": _log}, daemon=True).start()
 
 
+def _viewer_refresh(log=_log):
+    """Keep 🎯 Viewer clips fresh (only while the window is open)."""
+    from . import viewerclips
+    try:
+        viewerclips.hot(_viewer_sources(store.load()), refresh=True, log=log)
+        viewerclips.STATE["t"] = time.time()
+    except Exception as e:  # noqa: BLE001
+        viewerclips.STATE["error"] = str(e)[:150]
+
+
+def _viewer_loop():
+    from . import presence
+    time.sleep(60)
+    while True:
+        if presence.window_open():
+            _viewer_refresh()
+        time.sleep(600)
+
+
 def autostart():
-    """On a server, start watching live streams as soon as it boots (AUTO_LIVE=1)."""
-    if (os.environ.get("AUTO_LIVE") or store.load().get("live_on")) and not live.running:
+    """On a server, start watching live streams as soon as it boots (AUTO_LIVE=1).
+    On the PC: only once the window is open (presence.supervise starts it)."""
+    if not (os.environ.get("AUTO_LIVE") or store.load().get("live_on")) or live.running:
+        return
+    if HOSTED or os.environ.get("AUTO_LIVE"):
         _log("Live watching started automatically")
         live.start(log=_log)
+    else:
+        from . import presence
+        presence.STATE["paused"] = True  # starts as soon as the window is open
+
+
+if not HOSTED:  # clip only while the window is open; keep 🎯 Viewer clips fresh while it is
+    from . import presence as _presence
+    threading.Thread(target=_presence.supervise, args=(live,), kwargs={"log": _log, "on_open": lambda: _viewer_refresh()},
+                     daemon=True).start()
+    threading.Thread(target=_viewer_loop, daemon=True).start()

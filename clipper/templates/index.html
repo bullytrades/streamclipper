@@ -289,7 +289,7 @@
       <label>For how many minutes <input type="number" name="radar_minutes" min="5" max="120" value="{{ db.settings.radar_minutes }}" style="width:70px"></label>
       <div class="hint">Records 1 alarm at a time and stops by itself, so the PC stays light. Checks every 5 minutes.</div>
       {% endif %}
-      {% if not hosted %}<label>Start with Windows (clips live streams in the background) <input type="checkbox" name="start_with_windows" {% if db.settings.start_with_windows %}checked{% endif %}></label>{% endif %}
+      {% if not hosted %}<label>Start with Windows (ready in the background - clips only while the window is open) <input type="checkbox" name="start_with_windows" {% if db.settings.start_with_windows %}checked{% endif %}></label>{% endif %}
       <label>Only gameplay (skip Just Chatting &amp; just-talking parts) <input type="checkbox" name="gameplay_only" {% if db.settings.gameplay_only %}checked{% endif %}></label>
       {% set qb = db.settings.quality_bar|float %}
       <label>How picky (skip boring moments) <select name="quality_bar">
@@ -781,6 +781,7 @@ function vcDraw() {
     const info = document.createElement('div'); info.className = 'info';
     const top = document.createElement('div'); top.textContent = m.title || '(no title)'; info.appendChild(top);
     const sub = document.createElement('div'); const sm = document.createElement('small');
+    if (m.going_viral) { const v = document.createElement('b'); v.style.color = '#ff4d6d'; v.textContent = '🚀 going viral · '; sub.appendChild(v); }
     sm.textContent = m.platform + '/' + m.streamer + ' · 👀 ' + fmtViewers(m.views)
       + (m.platform === 'youtube' ? ' · 🔁 most replayed part, at ' + m.at : m.people > 1 ? ' · 🔥 ' + m.people + ' people clipped it' : '')
       + (m.created ? ' · ' + ago(m.created) : '');
