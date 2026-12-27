@@ -361,7 +361,7 @@
   {% for c in clips %}
     <div class="clip card" style="margin:0" data-file="{{ c.files[0] }}">
       <input type="checkbox" class="pick" title="Select to move several at once" onchange="selChanged()">
-      <video src="/clips/{{ c.files[0] }}" controls preload="metadata"></video>
+      <video src="/clips/{{ c.files[0] }}" poster="/thumb/{{ c.files[0] }}" controls preload="none" playsinline></video>
       {% if c.quote %}<div class="quote">{{ c.quote }}</div>{% endif %}
       <div class="t" title="{{ post_titles.get(c.files[0], c.title) }}">{{ post_titles.get(c.files[0], c.title)|replace(' #shorts', '') }}</div>
       {% if not c.long %}<div class="src" title="{{ c.title }}">from: {{ c.title }}</div>{% endif %}
@@ -656,8 +656,9 @@ document.addEventListener('error', async ev => {
   FIXING.add(file);
   const note = document.createElement('div'); note.className = 'hint'; note.style.cssText = 'padding:6px 0;color:#ffb020';
   note.textContent = '🔧 This video needs fixing to play - fixing it now (up to a minute)…'; v.after(note);
+  const code = v.error ? v.error.code : 0;  // 3 = can't decode, 4 = format not supported
   try {
-    const r = await (await fetch('/clips/repair', {method: 'POST', body: new URLSearchParams({file})})).json();
+    const r = await (await fetch('/clips/repair', {method: 'POST', body: new URLSearchParams({file, force: code >= 3 ? 1 : 0})})).json();
     if (r.ok && r.fixed.length) { v.src = '/clips/' + encodeURIComponent(file) + '?fixed=' + Date.now(); v.load(); note.textContent = '✓ Fixed - it plays now'; setTimeout(() => note.remove(), 4000); }
     else note.textContent = r.ok ? "⚠ This video won't play here - try ⬇ download" : '⚠ ' + (r.error || "couldn't fix it");
   } catch (e) { note.textContent = "⚠ couldn't fix it"; }

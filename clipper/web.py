@@ -8,6 +8,7 @@ import sys
 import time
 import threading
 from collections import deque
+from pathlib import Path
 
 from flask import (Flask, jsonify, send_file, redirect, render_template, request, send_from_directory, session,
                    url_for)
@@ -280,11 +281,11 @@ def repair_clip():
     clip = next((c for c in store.load()["clips"] if target in (c.get("files") or [])), None)
     if not clip:
         return jsonify(ok=False, error="Clip not found"), 404
-    fixed = []
+    fixed, force = [], request.form.get("force") == "1"
     try:
         for f in clip["files"]:
             p = CLIPS_DIR / f
-            if p.exists() and repair(p):
+            if p.exists() and repair(p, force=force and f == target):  # force: the browser said it can't play it
                 fixed.append(f)
     except Exception as e:  # noqa: BLE001
         _log(f"❌ couldn't fix {target}: {str(e)[:200]}")
@@ -946,6 +947,69 @@ def quit_app():
 def manifest():
     return send_from_directory(app.static_folder, "manifest.webmanifest",
                                mimetype="application/manifest+json")
+
+
+_THUMB_SEM = threading.Semaphore(2)
+
+
+@app.get("/thumb/<path:name>")
+def clip_thumb(name):
+    from .cut import THUMBS, thumbnail
+    if "/" in name or "\\" in name or not (CLIPS_DIR / name).is_file():
+        return "", 404
+    ready = THUMBS / (Path(name).stem + ".jpg")
+    if not ready.exists():
+        with _THUMB_SEM:  # at most 2 made at once, so opening the page stays light
+            ready = thumbnail(name)
+    else:
+        ready = thumbnail(name) or ready
+    if not ready:
+        return "", 404
+    resp = send_file(ready, mimetype="image/jpeg")
+    resp.headers["Cache-Control"] = "no-cache"
+    return resp
+
+
+def _video_check_loop():
+    """Check every clip file once: re-save any a browser can't play (grey box), and make its picture.
+    PC: only while the window is open. A few files per round, so it stays light."""
+    from .cut import needs_fix, repair, thumbnail
+    time.sleep(30)
+    while True:
+        try:
+            from . import presence
+            if HOSTED or presence.window_open():
+                db = store.load()
+                done = set(db.get("checked_files") or [])
+                todo = [f for c in db["clips"] for f in (c.get("files") or []) if f not in done and (CLIPS_DIR / f).is_file()]
+                for f in todo[:12]:
+                    p = CLIPS_DIR / f
+                    why = needs_fix(p)
+                    if why and why != "damaged":
+                        try:
+                            repair(p)
+                            _log(f"🔧 fixed a clip so it plays everywhere ({why}): {f}" if why != "cut short" else
+                                 f"🔧 {f} was cut short (an unfinished copy) - saved the part that's there so it plays")
+                        except Exception as e:  # noqa: BLE001
+                            _log(f"⚠️ {f} couldn't be fixed ({why}): {str(e)[:120]}")
+                    elif why == "damaged":
+                        _log(f"⚠️ {f} is damaged (it won't play) - you can delete it")
+                    try:
+                        thumbnail(f)
+                    except Exception:  # noqa: BLE001
+                        pass
+                    with store._lock:
+                        d = store.load()
+                        d.setdefault("checked_files", []).append(f)
+                        live_names = {x for c in d["clips"] for x in (c.get("files") or [])}
+                        d["checked_files"] = [x for x in d["checked_files"] if x in live_names][-5000:]
+                        store.save(d)
+        except Exception:  # noqa: BLE001
+            pass
+        time.sleep(60)
+
+
+threading.Thread(target=_video_check_loop, daemon=True).start()
 
 
 @app.get("/clips/<path:name>")

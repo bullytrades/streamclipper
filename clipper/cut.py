@@ -64,29 +64,128 @@ def trim_file(src, start, end, out):
     return out
 
 
-def playable(path):
-    """Can a browser play this clip? (8-bit H.264 / no video at all counts as fine.)"""
-    r = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
-                        "stream=codec_name,pix_fmt", "-of", "csv=p=0", str(path)], capture_output=True, text=True)
-    if r.returncode != 0:
+def _moov_first(path):
+    """True when the file's index (moov) comes before the video data, so a browser can start
+    playing straight away. (Without it some browsers just show a grey box.)"""
+    try:
+        with open(path, "rb") as f:
+            while True:
+                head = f.read(8)
+                if len(head) < 8:
+                    return False
+                size, kind = int.from_bytes(head[:4], "big"), head[4:8]
+                if kind == b"moov":
+                    return True
+                if kind == b"mdat":
+                    return False
+                if size == 1:
+                    size = int.from_bytes(f.read(8), "big") - 8
+                elif size < 8:
+                    return False
+                f.seek(size - 8, 1)
+    except OSError:
         return False
-    info = r.stdout.strip().split("\n")[0].strip().rstrip(",")
-    return not info or info in ("h264,yuv420p", "h264,yuvj420p")
 
 
-def repair(path):
-    """Re-save a clip a browser can't play (e.g. 10-bit) as normal H.264. Returns True if it changed."""
+def needs_fix(path):
+    """Why a browser might not play this clip - or None when it's fine."""
+    r = subprocess.run(["ffprobe", "-v", "error", "-show_entries",
+                        "stream=codec_type,codec_name,pix_fmt,profile,width,height", "-of", "json", str(path)],
+                       capture_output=True, text=True)
+    if r.returncode != 0:
+        return "damaged"
+    import json
+    streams = json.loads(r.stdout or "{}").get("streams") or []
+    video = next((x for x in streams if x.get("codec_type") == "video"), None)
+    audio = next((x for x in streams if x.get("codec_type") == "audio"), None)
+    if video is None:
+        return "no picture"
+    if video.get("codec_name") != "h264" or video.get("pix_fmt") not in ("yuv420p", "yuvj420p"):
+        return f"{video.get('codec_name')} {video.get('pix_fmt')}"
+    if any(w in (video.get("profile") or "") for w in ("10", "4:2:2", "4:4:4")):
+        return video.get("profile")
+    if (video.get("width") or 0) % 2 or (video.get("height") or 0) % 2:
+        return "odd size"
+    if audio is not None and audio.get("codec_name") not in ("aac", "mp3"):
+        return f"{audio.get('codec_name')} sound"
+    if str(path).lower().endswith(".mp4") and not _moov_first(path):
+        return "slow start"
+    if _cut_short(path):
+        return "cut short"
+    return None
+
+
+def _cut_short(path):
+    """The file says it's N seconds long but the video data stops early (a copy / download that
+    didn't finish) - browsers often show a grey box for these."""
+    r = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "format=duration:packet=pts_time",
+                        "-of", "csv=p=0", str(path)], capture_output=True, text=True)
+    nums = []
+    for line in r.stdout.split():
+        try:
+            nums.append(float(line.strip(",")))
+        except ValueError:
+            pass
+    if len(nums) < 2:
+        return False
+    total, last = nums[-1], max(nums[:-1])  # (the format duration comes last)
+    return total > 3 and last < total * 0.9 - 1
+
+
+def playable(path):
+    """Can a browser play this clip?"""
+    return needs_fix(path) is None
+
+
+def repair(path, force=False):
+    """Re-save a clip a browser can't play as normal H.264 / AAC with a fast start.
+    Returns True if it changed. force: the browser said it can't play it, so re-save it anyway."""
     path = Path(path)
-    if playable(path):
+    why = needs_fix(path)
+    if why is None and not force:
         return False
     tmp = path.with_name(f".{path.stem}_fix.mp4")
     try:
-        subprocess.run(["ffmpeg", "-y", "-v", "error", "-i", str(path), "-map", "0:v:0?", "-map", "0:a?",
-                        *ENCODE, str(tmp)], check=True, capture_output=True)
+        if why == "cut short":  # keep what's there: a shorter clip that plays beats a grey box
+            cmd = ["ffmpeg", "-y", "-v", "error", "-err_detect", "ignore_err", "-i", str(path), "-map", "0:v:0", "-map", "0:a:0?",
+                   "-vf", "scale=trunc(iw/2)*2:trunc(ih/2)*2", "-ac", "2", "-ar", "48000", *ENCODE, str(tmp)]
+            subprocess.run(cmd, capture_output=True)  # (errors at the broken end are expected)
+            if not tmp.exists() or tmp.stat().st_size < 10_000 or needs_fix(tmp) not in (None, "cut short"):
+                raise RuntimeError("nothing could be saved")
+            tmp.replace(path)
+            return True
+        if why == "slow start":  # only the index is in the wrong place: quick, no quality loss
+            cmd = ["ffmpeg", "-y", "-v", "error", "-i", str(path), "-map", "0", "-c", "copy",
+                   "-movflags", "+faststart", str(tmp)]
+        else:
+            cmd = ["ffmpeg", "-y", "-v", "error", "-fflags", "+genpts", "-i", str(path), "-map", "0:v:0", "-map", "0:a:0?",
+                   "-vf", "scale=trunc(iw/2)*2:trunc(ih/2)*2", "-ac", "2", "-ar", "48000", *ENCODE, str(tmp)]
+        subprocess.run(cmd, check=True, capture_output=True)
         tmp.replace(path)
     finally:
         tmp.unlink(missing_ok=True)
     return True
+
+
+THUMBS = CLIPS_DIR / ".thumbs"
+
+
+def thumbnail(name):
+    """A small still picture for the clip card (so the page doesn't load every video at once)."""
+    src = CLIPS_DIR / name
+    out = THUMBS / (Path(name).stem + ".jpg")
+    if out.exists() and out.stat().st_mtime >= src.stat().st_mtime:
+        return out
+    THUMBS.mkdir(parents=True, exist_ok=True)
+    tmp = out.with_name("." + out.name)
+    for at in ("1.5", "0"):  # (a very short clip: the first frame)
+        r = subprocess.run(["ffmpeg", "-y", "-v", "error", "-ss", at, "-i", str(src), "-frames:v", "1",
+                            "-vf", "scale=480:-2", "-q:v", "4", "-f", "image2", str(tmp)], capture_output=True)
+        if r.returncode == 0 and tmp.exists() and tmp.stat().st_size > 0:
+            tmp.replace(out)
+            return out
+    tmp.unlink(missing_ok=True)
+    return None
 
 
 def cut(video, start, end, name):
