@@ -393,6 +393,10 @@ class LiveWatcher(threading.Thread):
             if not stream:
                 self.status = "offline"
                 minutes = float(store.load()["settings"]["live_check_minutes"])
+                if self.platform == "youtube":
+                    from .fetch import youtube_resting
+                    if youtube_resting():  # YouTube asked for a bot check: ask it much less for a while
+                        minutes = max(minutes, 10)
                 self.stop_event.wait(max(0.5, minutes) * 60)
                 continue
             if fails == 0:
