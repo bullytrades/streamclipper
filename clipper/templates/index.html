@@ -289,6 +289,11 @@
       <label>For how many minutes <input type="number" name="radar_minutes" min="5" max="120" value="{{ db.settings.radar_minutes }}" style="width:70px"></label>
       <div class="hint">Records 1 alarm at a time and stops by itself, so the PC stays light. Checks every 5 minutes.</div>
       {% endif %}
+      {% if not hosted %}<label>Check if YouTube streamers are live <select name="youtube_live_check" style="max-width:150px">
+        {% for v, t in [("off", "Never (videos only)"), ("5h", "Every 5 hours"), ("1h", "Every hour"), ("normal", "Like Twitch / Kick")] %}
+        <option value="{{ v }}" {% if db.settings.youtube_live_check == v %}selected{% endif %}>{{ t }}</option>{% endfor %}
+      </select></label>
+      <div class="hint">YouTube blocks computers that check too often ("confirm you're not a bot"). Clipping YouTube videos isn't affected.</div>{% endif %}
       {% if not hosted %}<label>Start with Windows (ready in the background - clips only while the window is open) <input type="checkbox" name="start_with_windows" {% if db.settings.start_with_windows %}checked{% endif %}></label>{% endif %}
       <label>Only gameplay (skip Just Chatting &amp; just-talking parts) <input type="checkbox" name="gameplay_only" {% if db.settings.gameplay_only %}checked{% endif %}></label>
       {% set qb = db.settings.quality_bar|float %}

@@ -22,6 +22,7 @@ DEFAULT_SETTINGS = {
     "caption_model": "base",    # whisper size: tiny / base / small (bigger = better but slower)
     "chat_weight": 0.55,        # how much chat counts vs. audio (auto-tuned by your 👍/👎)
     "start_with_windows": False,
+    "youtube_live_check": "5h",  # how often to check if YouTube streamers are live: off / 5h / 1h / normal
     "radar": True,          # 🚨 watch the popular streamers for something big happening
     "radar_record": True,   # …and record that streamer for a while when it goes off
     "radar_minutes": 20,    # how long an alarm recording lasts
@@ -46,7 +47,7 @@ DEFAULT_SETTINGS = {
 
 # Settings that belong to this computer, not to a channel: loadouts never change these.
 MACHINE_KEYS = {"start_with_windows", "live_check_minutes", "chat_weight", "team_folder", "my_name",
-                "radar", "radar_record", "radar_minutes", "radar_max", "radar_clips",
+                "youtube_live_check", "radar", "radar_record", "radar_minutes", "radar_max", "radar_clips",
                 "team_password", "team_site"}
 
 _lock = threading.RLock()

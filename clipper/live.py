@@ -388,6 +388,18 @@ class LiveWatcher(threading.Thread):
     def run(self):
         fails = 0
         while not self.stop_event.is_set():
+            if self.platform == "youtube":  # YouTube blocks computers that ask too often: its own (slow) schedule
+                yt = str(store.load()["settings"].get("youtube_live_check", "5h"))
+                if yt == "off":
+                    self.status = "YouTube live checks off"
+                    self.stop_event.wait(300)
+                    continue
+                wait = {"5h": 5 * 3600, "1h": 3600}.get(yt, 0) - (time.time() - getattr(self, "yt_checked", 0))
+                if wait > 0:
+                    self.status = "offline"
+                    self.stop_event.wait(min(wait, 300))
+                    continue
+                self.yt_checked = time.time()
             self.status = "checking"
             stream = get_stream(self.platform, self.name)
             if not stream:
