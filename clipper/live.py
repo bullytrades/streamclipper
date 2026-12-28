@@ -730,7 +730,7 @@ class LiveWatcher(threading.Thread):
                          "wall_peak": int(self.t0 + abs_peak),  # clock time of the moment (spots the same moment on 2 PCs)
                          "title": f"🔴 LIVE {stamp} · {self.title}"[:150],
                          "source": live_url(self.platform, self.name),
-                         **extra, "files": out, "created": int(now)})
+                         **extra, "files": out, "created": int(now), "family": smartcut.channel_family(s)})
             self.log(f"  ✂ [{self.who}] live clip at {hhmmss} into stream ({m['reason']}, score {m['score']})")
         if made:
             store.add_clips(made)

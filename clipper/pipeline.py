@@ -79,7 +79,7 @@ def process_video(url, streamer="manual", title=None, settings=None, keep_downlo
         offset = m.pop("_offset", m["start"])
         files, extra = finish(plain, m["peak"] - offset, s, log=log, words=words)
         clip = {**m, **extra, "streamer": streamer, "title": title, "source": url,
-                "files": files, "created": int(time.time())}
+                "files": files, "created": int(time.time()), "family": smartcut.channel_family(s)}
         made.append(clip)
         log(f"  ✂ clip {i}: {m['start']}s–{m['end']}s ({m['reason']}, score {m['score']})")
     if not made:

@@ -133,6 +133,14 @@ Both PCs use one folder that OneDrive / Google Drive / Dropbox keeps in sync. In
 Every moment is checked before it becomes a clip. With **Auto captions** on, it listens to what's said: reactions (laughing, screaming, "no way", "let's go", swearing, "they're shooting") count for it, and streamer chores count against it (thanking subs/donations, "follow", ads, explaining settings, long calm talking). Fights and chases count for it too. Boring moments are skipped and shown in Activity ("⏭ skipped a boring moment…"). A dull video now gives *fewer* clips instead of weak ones.
 - **Settings → How picky:** Relaxed (more clips), Normal, or Picky (only the best).
 - Your 👍/👎 teach it: once you've rated a few of each, it gets pickier if the 👎 clips were the dull ones.
+- It also learns **words**: what keeps getting said in your 👍 clips (and not your 👎 ones) counts extra on new
+  clips, and the other way round. Learned separately for Roblox, GTA and IRL, from at least 3 clips each.
+- **Tuned per game:** Roblox listens for jumpscares, rage, scams, glitches, "stole my brainrot"…; GTA for wanted
+  stars, cops, chases, heists, crashes; IRL for security, confrontations, crowds, laughing. Lobby / queue / "my ping"
+  talk counts against a game clip.
+- **Cut for Shorts:** game clips start at a pause in the talking and skip dead air at the start (Roblox starts
+  fastest, GTA keeps a bit of build-up, IRL keeps the whole setup). Every clip's sound is evened out to the loudness
+  YouTube and TikTok use, so quiet streamers are clear and screams don't blast ears.
 
 ## Editing: trim & combine
 - **✂️ Edit** on a clip: play it, tap **Start here** / **End here** (or nudge ±1s), **▶ Play the part I keep**, then **Save**. The TikTok (vertical) version is trimmed the same way. Tick *Keep the original too* to save it as a new clip instead.

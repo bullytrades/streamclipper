@@ -26,6 +26,27 @@ IRL_GOOD = [
     "date", "kiss", "proposed", "crowd", "fans", "screaming", "the car", "crash", "fell", "he fell", "she fell",
     "this is crazy", "only in", "w ", "huge w", "massive l", "big l", "jumpscare", "scared", "spider", "rat",
 ]
+# GTA: what people watch GTA clips for - chases, cops, heists, crashes, chaos
+GTA_GOOD = [
+    "wanted", "five stars", "5 stars", "four stars", "cops", "police", "chase", "chasing", "helicopter", "heli",
+    "tank", "swat", "army", "wasted", "busted", "jail", "heist", "rob", "robbing", "robbery", "the bank", "the store",
+    "shootout", "he's got a gun", "she's got a gun", "gun", "crash", "crashed", "flipped", "ramp", "explode", "exploded",
+    "blew up", "boom", "ran me over", "ran him over", "hit me", "pit", "spike strip", "roadblock", "lose them",
+    "lost them", "we lost", "getaway", "drive", "floor it", "go go go", "jump", "parachute", "plane", "boat", "alligator",
+    "gator", "florida", "naked", "ragdoll", "fell", "stole", "carjack", "lucia", "jason", "vice city", "leonida",
+]
+# Roblox: rage, scares, scams, glitches, voice chat drama, rare finds
+ROBLOX_GOOD = [
+    "jumpscare", "jump scare", "scared", "scary", "it's behind", "the monster", "it's coming", "hide", "run", "seek",
+    "admin", "banned", "kicked", "glitch", "bug", "hacker", "hacking", "exploiter", "scam", "scammed", "scammer",
+    "trade", "rare", "legendary", "mythic", "secret", "op", "free robux", "robux", "brainrot", "steal", "stole",
+    "stealing", "murderer", "sheriff", "he's the murderer", "i'm the murderer", "obby", "lava", "noob", "oof",
+    "rage", "i'm so mad", "i'm mad", "why", "camping", "teaming", "voice chat", "vc", "bacon", "rizz", "slap",
+    "fling", "flung", "fell", "i fell", "my pet", "the boss", "one hp", "clutch", "won", "i won", "last one",
+]
+GAME_GOOD = {"GTA 6": GTA_GOOD, "GTA V": GTA_GOOD, "Roblox": ROBLOX_GOOD}
+GAME_BORING = ["queue", "lobby", "waiting for", "afk", "loading screen", "main menu", "server hop", "let me rejoin",
+               "rejoining", "lagging", "my wifi", "my ping", "customize", "character creator"]
 SWEARS = ["fuck", "shit", "damn", "hell", "ass", "bitch", "crap"]
 # streamer chores - nobody watches a clip for these
 BORING = [
@@ -46,18 +67,29 @@ def _count(text, words):
     return n
 
 
-def judge(words, length, action=0.0, score=0.0, sensitivity=2.0, irl=False):
+def judge(words, length, action=0.0, score=0.0, sensitivity=2.0, irl=False, game="", learned=None):
     """(points, reasons). Above 0 = worth keeping. `words` = [{'word','start','end'}] from the captions
-    (may be empty), `action` = how much fighting / chasing there was, `score` = the loudness/chat score."""
+    (may be empty), `action` = how much fighting / chasing there was, `score` = the loudness/chat score.
+    `game` = the loadout's game (its own reaction words count too), `learned` = {'good': [...], 'bad': [...]}
+    words learned from your 👍 / 👎."""
     text = " ".join(w["word"] for w in words).lower()
     text = re.sub(r"[^a-z' ]", " ", text)
     n = len(text.split())
     good = _count(text, GOOD) + 0.7 * _count(text, SWEARS) + (0.8 * _count(text, IRL_GOOD) if irl else 0)
+    good += 0.6 * _count(text, GAME_GOOD.get(game, []))
+    learned = learned or {}
+    liked_words = _count(text, learned.get("good") or [])
+    disliked_words = _count(text, learned.get("bad") or [])
+    good += 0.5 * min(liked_words, 4)
     laughs = len(re.findall(r"\b(?:ha){2,}h?\b|\blmf?ao\b|\bhehe+\b", text))
     if irl and laughs:  # people laughing is the best sign an IRL moment is funny
         good += laughs * 0.7
-    boring = _count(text, BORING)
+    boring = _count(text, BORING) + (_count(text, GAME_BORING) if not irl else 0) + 0.7 * min(disliked_words, 4)
     points, why = 0.0, []
+    if liked_words:
+        why.append("like your 👍 clips")
+    if disliked_words:
+        why.append("like your 👎 clips")
 
     if irl and words:  # IRL: talking never stops, so loudness says little - what happens and how people react does
         points = min(1.5, max(0.0, score / max(sensitivity, 0.5)) * 0.75) + min(4.0, good * 0.8)
@@ -93,8 +125,8 @@ def judge(words, length, action=0.0, score=0.0, sensitivity=2.0, irl=False):
     return round(points - (1.6 if words else 1.0), 2), why
 
 
-def worth_it(words, length, action=0.0, score=0.0, sensitivity=2.0, strict=0.0, irl=False):
-    points, why = judge(words, length, action, score, sensitivity, irl)
+def worth_it(words, length, action=0.0, score=0.0, sensitivity=2.0, strict=0.0, irl=False, game="", learned=None):
+    points, why = judge(words, length, action, score, sensitivity, irl, game, learned)
     return points >= strict, points, why
 
 

@@ -188,12 +188,17 @@ def thumbnail(name):
     return None
 
 
+# even, phone-friendly loudness (what YouTube / TikTok aim for): quiet streamers come up, screams
+# don't blast ears, nothing crackles
+SOUND = ["-af", "loudnorm=I=-14:TP=-1.5:LRA=11", "-ar", "48000"]
+
+
 def cut(video, start, end, name):
     """Plain clip [start, end) seconds out of one video file."""
     CLIPS_DIR.mkdir(parents=True, exist_ok=True)
     out = CLIPS_DIR / f"{name}.mp4"
     subprocess.run(["ffmpeg", "-y", "-v", "error", "-ss", f"{start:.2f}", "-i", str(video),
-                    "-t", f"{end - start:.2f}", *ENCODE, str(out)], check=True)
+                    "-t", f"{end - start:.2f}", *SOUND, *ENCODE, str(out)], check=True)
     return out
 
 
@@ -205,7 +210,7 @@ def cut_segments(segments, start, end, name):
     try:
         out = CLIPS_DIR / f"{name}.mp4"
         subprocess.run(["ffmpeg", "-y", "-v", "error", "-f", "concat", "-safe", "0", "-i", str(listing),
-                        "-ss", f"{start:.2f}", "-t", f"{end - start:.2f}", *ENCODE, str(out)], check=True)
+                        "-ss", f"{start:.2f}", "-t", f"{end - start:.2f}", *SOUND, *ENCODE, str(out)], check=True)
         return out
     finally:
         listing.unlink(missing_ok=True)
