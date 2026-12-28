@@ -13,6 +13,32 @@ COOKIES_FILE = DATA_DIR / "youtube_cookies.txt"
 # Render "Secret Files" live here and survive restarts
 SECRET_COOKIES = Path("/etc/secrets/youtube_cookies.txt")
 LONG_STREAM = 4 * 3600  # skip YouTube chat replay above this (downloading it takes ages)
+REST_SECONDS = 2 * 3600  # after a "prove you're not a bot": no background YouTube lookups for this long
+YT = {"rest_until": 0.0}
+
+
+def is_bot_check(err):
+    s = str(err)
+    return ("confirm you" in s and "bot" in s) or "Sign in to confirm" in s
+
+
+def note_youtube_error(err):
+    """YouTube thinks we're a bot: stop StreamClipper's own background YouTube lookups for a while,
+    so the clips you ask for get through."""
+    import time
+    if is_bot_check(err):
+        YT["rest_until"] = time.time() + REST_SECONDS
+
+
+def youtube_resting():
+    import time
+    return time.time() < YT["rest_until"]
+
+
+def check_youtube_background():
+    """Call before a background (not user-asked) YouTube lookup."""
+    if youtube_resting():
+        raise RuntimeError("YouTube asked for a bot check - background YouTube checks are paused for a while")
 
 
 def cookies_path():
@@ -58,9 +84,13 @@ def base_opts(**extra):
 def explain(err):
     """Turn common yt-dlp errors into plain English."""
     msg = str(err)
-    if "confirm you" in msg and "bot" in msg:
-        return ("YouTube is asking this computer to prove it's not a bot. Add YouTube cookies in Settings "
-                "(see README), or use StreamClipper on your PC.")
+    if is_bot_check(msg):
+        if os.environ.get("HOSTED"):
+            return ("YouTube is asking this server to prove it's not a bot. Add YouTube cookies in Settings "
+                    "(see README), or use StreamClipper on your PC.")
+        return ("YouTube is asking this PC to prove it's not a bot (too many YouTube requests). StreamClipper paused "
+                "its own background YouTube checks for 2 hours so your clips get through - try again in a bit. "
+                "If it keeps happening: add YouTube cookies in Settings (steps in README).")
     if "JavaScript runtime" in msg or "n challenge" in msg or "js-runtimes" in msg:
         return "YouTube needs the 'deno' helper - run: pip install -r requirements.txt"
     if "Private video" in msg or "members-only" in msg.lower():
@@ -118,8 +148,12 @@ def download(url, max_height=None, log=print):
     DOWNLOAD_DIR.mkdir(parents=True, exist_ok=True)
     if max_height is None:  # smaller files on a small online server
         max_height = 720 if os.environ.get("HOSTED") else 1080
-    with yt_dlp.YoutubeDL(base_opts()) as probe:
-        info = probe.extract_info(url, download=False)
+    try:
+        with yt_dlp.YoutubeDL(base_opts()) as probe:
+            info = probe.extract_info(url, download=False)
+    except yt_dlp.utils.DownloadError as e:
+        note_youtube_error(e)
+        raise
     langs = ["rechat", "live_chat"]  # Twitch VOD chat = 'rechat', YouTube stream replay chat = 'live_chat'
     if "live_chat" in (info.get("subtitles") or {}) and (info.get("duration") or 0) > LONG_STREAM:
         log("  stream is very long - skipping its chat replay (audio still finds the moments)")

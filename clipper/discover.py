@@ -126,9 +126,26 @@ def kick_top(slug, n=60):
     return []
 
 
+_yt_cache = {}  # query -> (time, rows): YouTube is asked at most every 30 minutes (it blocks busy computers)
+
+
 def youtube_top(query, n=40):
     import yt_dlp
-    from .fetch import base_opts
+    from .fetch import base_opts, check_youtube_background, note_youtube_error
+    hit = _yt_cache.get(query)
+    if hit and time.time() - hit[0] < 1800:
+        return hit[1]
+    check_youtube_background()
+    try:
+        out = _youtube_top(yt_dlp, base_opts, query, n)
+    except Exception as e:  # noqa: BLE001
+        note_youtube_error(e)
+        raise
+    _yt_cache[query] = (time.time(), out)
+    return out
+
+
+def _youtube_top(yt_dlp, base_opts, query, n):
     url = "https://www.youtube.com/results?search_query=" + urllib.parse.quote(query) + "&sp=EgJAAQ%253D%253D&hl=en&gl=US"  # live only, US results
     with yt_dlp.YoutubeDL(base_opts(extract_flat=True, playlistend=n, quiet=True)) as ydl:
         info = ydl.extract_info(url, download=False)

@@ -90,6 +90,11 @@ def install(log=print):
             flags = {"creationflags": subprocess.CREATE_NO_WINDOW} if sys.platform == "win32" else {}
             subprocess.run([_python(), "-m", "pip", "install", "-q", "-r", str(ROOT / "requirements.txt")],
                            check=False, capture_output=True, **flags)
+    # YouTube changes often and blocks old downloaders: always get the newest one
+    log("📦 getting the newest YouTube downloader…")
+    flags = {"creationflags": subprocess.CREATE_NO_WINDOW} if sys.platform == "win32" else {}
+    subprocess.run([_python(), "-m", "pip", "install", "-q", "-U", "yt-dlp[default,curl-cffi]"],
+                   check=False, capture_output=True, **flags)
     VERSION_FILE.parent.mkdir(parents=True, exist_ok=True)
     VERSION_FILE.write_text(sha)
     log(f"✅ updated: {msg}")

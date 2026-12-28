@@ -175,14 +175,22 @@ def _hms(t):
 def youtube_moments(name, videos=3):
     """Most-replayed moments of a YouTube streamer's newest past lives / videos (no downloading)."""
     import yt_dlp
-    from .fetch import base_opts, latest_videos
+    from .fetch import base_opts, check_youtube_background, latest_videos, note_youtube_error
     out = []
-    vids = latest_videos("youtube", name, limit=videos)
+    check_youtube_background()
+    try:
+        vids = latest_videos("youtube", name, limit=videos)
+    except Exception as e:  # noqa: BLE001
+        note_youtube_error(e)
+        raise
     with yt_dlp.YoutubeDL(base_opts()) as ydl:
         for v in vids:
             try:
                 info = ydl.extract_info(v["url"], download=False, process=False)
-            except Exception:  # noqa: BLE001 - members-only / still live / removed: skip it
+            except Exception as e:  # noqa: BLE001 - members-only / still live / removed: skip it
+                note_youtube_error(e)
+                if "bot" in str(e):
+                    break
                 continue
             if info.get("is_live") or info.get("live_status") == "is_live":
                 continue  # no graph while it's still live
@@ -255,7 +263,7 @@ def hot(streamers, refresh=False, log=print):
         key = f"{platform}/{name.lower()}"
         with _lock:
             hit = _cache.get(key)
-        keep = CACHE_SECONDS * (3 if platform == "youtube" else 1)  # the replay graph changes slowly
+        keep = CACHE_SECONDS * (12 if platform == "youtube" else 1)  # the replay graph changes slowly: 2 hours
         if hit and not refresh and time.time() - hit[0] < keep:
             found += hit[1]
         else:

@@ -50,13 +50,14 @@ class _Quiet:
 
 def get_stream(platform, name):
     """Return {'url','headers','title'} if the streamer is live right now, else None."""
-    from .fetch import base_opts
+    from .fetch import base_opts, note_youtube_error
     opts = base_opts(format="best", noplaylist=True,
                      logger=_Quiet())  # offline streamers raise errors; don't spam the console
     try:
         with yt_dlp.YoutubeDL(opts) as ydl:
             info = ydl.extract_info(live_url(platform, name), download=False)
-    except yt_dlp.utils.DownloadError:
+    except yt_dlp.utils.DownloadError as e:
+        note_youtube_error(e)  # (a bot check pauses the background YouTube lookups, so this gets through)
         return None  # offline (or temporarily unreachable) - try again later
     if info.get("live_status") not in (None, "is_live") or not info.get("url"):
         return None

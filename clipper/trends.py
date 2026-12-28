@@ -49,10 +49,15 @@ def _load():
 
 def _titles(query, n=60):
     import yt_dlp
-    from .fetch import base_opts
+    from .fetch import base_opts, check_youtube_background, note_youtube_error
     url = f"https://www.youtube.com/results?search_query={urllib.parse.quote(query)}&sp={WEEK_BY_VIEWS}&hl=en&gl=US"
-    with yt_dlp.YoutubeDL(base_opts(extract_flat=True, playlistend=n, quiet=True)) as ydl:
-        info = ydl.extract_info(url, download=False)
+    check_youtube_background()
+    try:
+        with yt_dlp.YoutubeDL(base_opts(extract_flat=True, playlistend=n, quiet=True)) as ydl:
+            info = ydl.extract_info(url, download=False)
+    except Exception as e:  # noqa: BLE001
+        note_youtube_error(e)
+        raise
     return [(e.get("title") or "", e.get("channel") or e.get("uploader") or "") for e in info.get("entries") or []]
 
 
