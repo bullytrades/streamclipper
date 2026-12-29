@@ -81,6 +81,32 @@ def base_opts(**extra):
     return opts
 
 
+_upgrade = {"t": 0.0}
+
+
+def upgrade_downloader(log=print):
+    """PC: YouTube keeps changing and blocks old downloaders (403). Get the newest one in the background
+    (at most twice a day); it's used from the next restart / ⬆ Update."""
+    import subprocess
+    import sys
+    import threading
+    import time
+    if os.environ.get("HOSTED") or time.time() - _upgrade["t"] < 12 * 3600:
+        return
+    _upgrade["t"] = time.time()
+    py = Path(sys.executable)
+    if py.name.lower() == "pythonw.exe":
+        py = py.with_name("python.exe")
+    flags = {"creationflags": subprocess.CREATE_NO_WINDOW} if sys.platform == "win32" else {}
+
+    def run():
+        r = subprocess.run([str(py), "-m", "pip", "install", "-q", "-U", "yt-dlp[default,curl-cffi]"],
+                           capture_output=True, **flags)
+        log("  📦 got the newest YouTube downloader - close StreamClipper (⏻ Quit) and open it again, then retry"
+            if r.returncode == 0 else "  ⚠ couldn't update the YouTube downloader")
+    threading.Thread(target=run, daemon=True).start()
+
+
 def explain(err):
     """Turn common yt-dlp errors into plain English."""
     msg = str(err)
@@ -91,6 +117,10 @@ def explain(err):
         return ("YouTube is asking this PC to prove it's not a bot (too many YouTube requests). StreamClipper paused "
                 "its own background YouTube checks for 2 hours so your clips get through - try again in a bit. "
                 "If it keeps happening: add YouTube cookies in Settings (steps in README).")
+    if "HTTP Error 403" in msg or "403: Forbidden" in msg:
+        return ("YouTube blocked the download (403). StreamClipper tried 4 different ways and is now getting the newest "
+                "YouTube downloader. Click ⏻ Quit, open StreamClipper again, and retry. If it still happens, YouTube "
+                "has flagged your connection for a while (try again in a few hours, or add YouTube cookies in Settings).")
     if "JavaScript runtime" in msg or "n challenge" in msg or "js-runtimes" in msg:
         return "YouTube needs the 'deno' helper - run: pip install -r requirements.txt"
     if "Private video" in msg or "members-only" in msg.lower():
@@ -166,11 +196,35 @@ def download(url, max_height=None, log=print):
         subtitleslangs=langs,
         progress_hooks=[_progress(log)],
     )
-    with yt_dlp.YoutubeDL(opts) as ydl:
-        info = ydl.process_ie_result(info, download=True)
-        video = Path(ydl.prepare_filename(info)).with_suffix(".mp4")
-        if not video.exists():
-            video = Path(ydl.prepare_filename(info))
+    is_yt = "youtube" in (info.get("extractor_key") or "").lower()
+    # YouTube sometimes answers "403 Forbidden" for one way of downloading and not another:
+    # try the next way (other YouTube apps' video links), then the newest downloader
+    tries = [None] + ([{"youtube": {"player_client": c}} for c in (["tv", "web_safari"], ["mweb"], ["web_embedded", "tv_simply"])]
+                      if is_yt else [])
+    for n, args in enumerate(tries):
+        try:
+            if args is None:
+                with yt_dlp.YoutubeDL(opts) as ydl:
+                    info = ydl.process_ie_result(info, download=True)
+                    video = Path(ydl.prepare_filename(info)).with_suffix(".mp4")
+                    if not video.exists():
+                        video = Path(ydl.prepare_filename(info))
+            else:
+                with yt_dlp.YoutubeDL({**opts, "extractor_args": args}) as ydl:
+                    info = ydl.extract_info(url, download=True)
+                    video = Path(ydl.prepare_filename(info)).with_suffix(".mp4")
+                    if not video.exists():
+                        video = Path(ydl.prepare_filename(info))
+            break
+        except yt_dlp.utils.DownloadError as e:
+            note_youtube_error(e)
+            if "403" not in str(e) or n == len(tries) - 1:
+                if "403" in str(e):
+                    upgrade_downloader(log)
+                raise
+            log("  YouTube blocked that download (403) - trying another way…")
+            for part in DOWNLOAD_DIR.glob("*.part"):
+                part.unlink(missing_ok=True)
     chat = None
     for sub in (info.get("requested_subtitles") or {}).values():
         if sub and sub.get("filepath") and Path(sub["filepath"]).exists():
